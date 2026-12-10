@@ -1,6 +1,7 @@
 import {browserCommand,intent,safeLink,studyOrigins,productionStudy} from './core.js';
 import {createDictation} from './dictation.js';
 import {calendarDraft,showCalendarDraft} from './calendar.js';
+import {newPageTask, planPageStep, runPageTask, taskStorage} from './page-task.js';
 export async function mount({css,send,prefs}){
   const old=document.querySelector('#class-skip-companion');
   if(old && (!send||old.dataset.live))return;
@@ -18,8 +19,9 @@ export async function mount({css,send,prefs}){
     const setup=document.createElement('details');
     const title=document.createElement('summary');title.textContent='启用跨标签页操作';
     const instructions=document.createElement('p');
-    instructions.textContent='在 Chrome 或 Edge 的扩展管理页打开开发者模式，加载本项目的 public/browser-companion 文件夹。刷新书房后，可以列出和切换当前窗口的标签页。在其他网页点工具栏的小猫扩展，即可在那一页叫它。';
-    setup.append(title,instructions);$('footer').append(setup);
+    instructions.textContent='解压扩展，在 Chrome 或 Edge 的扩展管理页开启开发者模式，选择「加载已解压的扩展程序」。在目标网页点工具栏的小猫图标，再告诉它要做什么。';
+    const download=document.createElement('a');download.href='/browser-companion.zip';download.download='browser-companion.zip';download.textContent='下载浏览器小猫扩展';
+    setup.append(title,instructions,download);$('footer').append(setup);
   }
   let generation=0, selected='',timer, busy=false, dictating=false;
   const inStudy=studyOrigins.includes(location.origin) || !send;
@@ -35,7 +37,34 @@ export async function mount({css,send,prefs}){
     if(inStudy)try{sessionStorage.setItem(memoryKey,JSON.stringify(history));}catch{}
   }
   for(const turn of history)line(turn.content,turn.role==='user'?'user':'');
-  input.placeholder='和我聊聊，或让我帮你查资料…';
+  input.placeholder='说说你想在这页完成什么…';
+  const operate=document.createElement('button');
+  operate.type='submit';operate.textContent='操作此页';
+  operate.title='根据目标，把本页可见控件和结果文字交给 AI，逐步操作';
+  $('#submit').after(operate);
+  const persist=taskStorage(send);
+  let pageJob=null, pageController=null;
+  const cancelPage=()=>{
+    pageController?.abort();pageController=null;pageJob=null;
+    void persist('clear').catch(()=>{});
+  };
+  async function executeGoal(task){
+    const controller=new AbortController();
+    pageController=controller;pageJob=task;running(true);
+    line('正在查看本页控件…');
+    try{
+      const result=await runPageTask(task,{plan:(body,signal)=>planPageStep(body,signal,send),persist,signal:controller.signal,progress:line});
+      if(controller.signal.aborted)return;
+      if(result.question)line(result.question);
+      else {pageJob=null;await persist('clear');remember('assistant',result.message);line(result.message);}
+    }catch(error){
+      if(controller.signal.aborted)return;
+      pageJob=null;await persist('clear').catch(()=>{});line('任务已停下。'+error.message);
+    }finally{
+      if(pageController===controller){pageController=null;running(false);input.focus();}
+    }
+  }
+  window.addEventListener('pagehide',()=>pageController?.abort());
   let chatController;
   function line(value,klass){const p=document.createElement('p');p.textContent=value;p.className=klass||'';log.append(p);log.scrollTop=log.scrollHeight;}
   function link(title,url,tabId){
@@ -45,7 +74,7 @@ export async function mount({css,send,prefs}){
     log.append(a);
   }
   const voice=createDictation({input,button:$('#voice'),inStudy,notice:line,onActive(active){
-    dictating=active;$('#submit').disabled=busy||active;
+    dictating=active;$('#submit').disabled=busy||active;operate.disabled=busy||active;
   }});
   window.addEventListener('pagehide',()=>voice.cancel());
   function toggle(open){panel.hidden=!open;$('#cat').setAttribute('aria-expanded',String(open));$('aside').hidden=true;if(open)input.focus();else voice.cancel();}
@@ -53,14 +82,14 @@ export async function mount({css,send,prefs}){
   document.addEventListener('class-skip-cat-open',()=>{if(host.isConnected)toggle(true);});
   function existing(){return document.querySelector('.companion-launcher');}
   const sync=()=>{$('#cat').hidden=!!existing();};
-  const obs=new MutationObserver(()=>{if(host.isConnected)sync();else {voice.cancel();obs.disconnect();clearInterval(timer);}});
+  const obs=new MutationObserver(()=>{if(host.isConnected)sync();else {voice.cancel();pageController?.abort();obs.disconnect();clearInterval(timer);}});
   obs.observe(document.body,{childList:true,subtree:true});sync();
   document.addEventListener('selectionchange',()=>{const s=window.getSelection()?.toString().trim();if(s)selected=s.slice(0,6000);});
   function schedule(minutes){clearInterval(timer);if(minutes>0)timer=setInterval(()=>{if(host.isConnected&&panel.hidden&&!document.hidden&&!existing()){$('aside').hidden=false;setTimeout(()=>$('aside').hidden=true,4200);}},minutes*60000);}
   const saved=await prefs.get();$('select').value=String(saved??60);schedule(+$('select').value);
   $('select').onchange=()=>{const minutes=+$('select').value;prefs.set(minutes);schedule(minutes);};
-  function running(state){busy=state;$('#submit').disabled=state||dictating;$('#stop').hidden=!state;}
-  $('#stop').onclick=()=>{generation++;running(false);chatController?.abort();send?.({action:'stop'});line('已停止。');};
+  function running(state){busy=state;$('#submit').disabled=state||dictating;operate.disabled=state||dictating;$('#stop').hidden=!state&&!pageJob;}
+  $('#stop').onclick=()=>{generation++;cancelPage();running(false);chatController?.abort();send?.({action:'stop'});line('已停止。');};
   $('#voice').onclick=voice.toggle;
   $('form').onsubmit=async e=>{
     e.preventDefault();const q=input.value.trim();if(!q||busy||dictating)return;input.value='';line(q,'user');
@@ -70,6 +99,12 @@ export async function mount({css,send,prefs}){
       ? course+' 的期末考试范围' : q;
     remember('user',q);
     const report=message=>{remember('assistant',message);line(message);};
+    if(pageJob?.question){
+      pageJob.goal+='\n小猫询问：'+pageJob.question+'\n用户补充：'+q;
+      delete pageJob.question;
+      return executeGoal(pageJob);
+    }
+    if(e.submitter===operate)return executeGoal(newPageTask(q));
     const draft=calendarDraft(q);
     if(draft){
       if(inStudy)showCalendarDraft(log,draft,report);
@@ -84,19 +119,20 @@ export async function mount({css,send,prefs}){
       return;
     }
     if(/(?:能|可以|会).{0,8}(?:控制|操控|操作)(?:我的?)?(?:电脑|浏览器)(?:吗|么|嘛|[?？]|$)/.test(q)){
-      report((inStudy?'我能在书房里记日程，也能打开网页、搜索和滚动当前页。':'我能打开网页、搜索和滚动当前页。')+
+      report('告诉我你在这页的目标，我可以点按钮、填写表单，并检查完成结果。'+
         (send?'扩展已连接，也能列出和切换标签页。':'连接浏览器扩展后，还能列出和切换标签页。')+'桌面上的其他软件由你操作。');
       return;
     }
     const command=browserCommand(query);
     let mode=command?'browser':intent(query,selected);
     const ticket=++generation;
-    if(!command && inStudy && query===q && mode==='clarify'){
+    if(command?.kind==='follow' && /^.*点击/.test(q))return executeGoal(newPageTask(q));
+    if(query===q && !/怎么|如何|教我/.test(q) && /(?:帮我|替我|请把|请帮|帮忙|接着|然后|这[一]?页).{0,55}(?:报名|填写|填入|填上|提交|切换为|改成|勾选|筛选|登记|预约)/.test(q))return executeGoal(newPageTask(q));
+    if(!command && query===q && mode==='clarify'){
       running(true);chatController=new AbortController();
       try{
-        const r=await fetch('/api/companion/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history,route:true}),signal:chatController.signal});
-        const plan=await r.json();
-        if(['examScope','materials','overview'].includes(plan.mode)){
+        const plan=await planPageStep({messages:history,route:true},chatController.signal,inStudy?null:send);
+        if(['operate','examScope','materials','overview'].includes(plan.mode)){
           mode=plan.mode;
           if(plan.query && !course)query=plan.query;
         }
@@ -104,6 +140,7 @@ export async function mount({css,send,prefs}){
       if(ticket!==generation)return;
       running(false);
     }
+    if(mode==='operate')return executeGoal(newPageTask(q));
     if(mode==='clarify'||(!command && /^(?:你刚才|你说的|能解释|为什么|换句话|用中文|什么意思|我刚才|我说的)/.test(q))){
       running(true);
       chatController=new AbortController();
@@ -157,6 +194,14 @@ export async function mount({css,send,prefs}){
     }catch(error){if(ticket===generation)line(error.message);}
     finally{if(ticket===generation)running(false);log.scrollTop=log.scrollHeight;}
   };
+  try {
+    const savedTask=await persist('get');
+    if(savedTask && savedTask.origin===location.origin && Date.now()-savedTask.started<15*60_000){
+      toggle(true);
+      if(savedTask.question){pageJob=savedTask;line(savedTask.question);running(false);}
+      else void executeGoal(savedTask);
+    }else if(savedTask)await persist('clear');
+  }catch{/* Storage may be unavailable in private browsing. */}
   if(send && inStudy){
     const pending=sessionStorage.getItem('class-skip-pending-lookup');
     if(pending){input.value=pending;sessionStorage.removeItem('class-skip-pending-lookup');toggle(true);}

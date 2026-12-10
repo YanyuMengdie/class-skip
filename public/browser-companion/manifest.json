@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "逃课神器 · 浏览器小猫",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "action": {"default_title":"在这一页打开浏览器小猫"},
   "description": "查看 Quercus 课程，查找资料和已打开的网页。",
   "permissions": [
@@ -11,6 +11,7 @@
     "storage"
   ],
   "host_permissions": [
+    "https://class-skip-flash.vercel.app/*",
     "https://q.utoronto.ca/*",
     "https://zh.wikipedia.org/*",
     "https://en.wikipedia.org/*"
@@ -38,6 +39,8 @@
         "widget.js",
         "dictation.js",
         "calendar.js",
+        "page-controls.js",
+        "page-task.js",
         "companion.css",
         "core.js"
       ],

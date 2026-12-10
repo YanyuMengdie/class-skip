@@ -1,4 +1,4 @@
-import {browserCommand,canvas, plain, terms, rank, safeLink, studyOrigins} from './core.js';
+import {browserCommand,canvas, plain, terms, rank, safeLink, studyOrigins,productionStudy} from './core.js';
 
 const pending = new Map();
 function canvasJson(text){
@@ -182,6 +182,15 @@ async function askApp(m,signal) {
   finally {signal.removeEventListener('abort',cancel);}
 }
 async function run(m,signal,sender) {
+  if(m.mode==='pagePlan'){
+    const response=await fetch(productionStudy+'/api/companion/chat',{
+      method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',redirect:'error',
+      body:JSON.stringify(m.body),signal
+    });
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error?.message || '网页操作服务暂时不可用。');
+    return result;
+  }
   if(m.mode==='chat')return askApp({id:m.id,question:m.query,messages:m.messages},signal);
   if(m.mode==='browser'){
     const command=browserCommand(m.query);
@@ -278,6 +287,22 @@ async function run(m,signal,sender) {
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(!sender.tab || !safeLink(sender.url) || sender.frameId>0) return;
   const id=sender.tab.id;
+  if(m.action==='page-task-state'){
+    const key='page-task-'+id, origin=new URL(sender.url).origin;
+    const storage=chrome.storage.session;
+    (async()=>{
+      if(m.operation==='get'){
+        const task=(await storage.get(key))[key];
+        return task?.origin===origin ? task : null;
+      }
+      if(m.operation==='clear'){await storage.remove(key);return true;}
+      if(m.operation==='set' && m.task?.origin===origin && typeof m.task.goal==='string'){
+        await storage.set({[key]:m.task});return true;
+      }
+      throw Error('无法保存本页任务进度。');
+    })().then(reply,e=>reply({error:e.message}));
+    return true;
+  }
   if(m.action==='stop'){pending.get(id)?.abort(); reply(true);return;}
   if(m.action==='focus'){chrome.tabs.update(m.tabId,{active:true}).then(()=>reply(true),()=>reply(false));return true;}
   if(m.action!=='run')return;
@@ -286,7 +311,20 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   run(m,ctrl.signal,sender).then(reply,e=>reply({error:ctrl.signal.aborted?'已停止。':e.message})).finally(()=>{if(pending.get(id)===ctrl)pending.delete(id);});
   return true;
 });
-chrome.tabs.onRemoved.addListener(id=>{pending.get(id)?.abort();pending.delete(id);});
+chrome.tabs.onRemoved.addListener(id=>{
+  pending.get(id)?.abort();pending.delete(id);
+  void chrome.storage.session.remove('page-task-'+id);
+});
+chrome.tabs.onUpdated.addListener(async(id,change,tab)=>{
+  if(change.status!=='complete')return;
+  const key='page-task-'+id;
+  const task=(await chrome.storage.session.get(key))[key];
+  if(!task)return;
+  if(!safeLink(tab.url) || new URL(tab.url).origin!==task.origin || Date.now()-task.started>=15*60_000){
+    await chrome.storage.session.remove(key);return;
+  }
+  await chrome.scripting.executeScript({target:{tabId:id},files:['connect.js']}).catch(()=>{});
+});
 chrome.action.onClicked.addListener(async tab=>{
   if(!safeLink(tab.url))return;
   await chrome.scripting.executeScript({target:{tabId:tab.id},files:['connect.js']});

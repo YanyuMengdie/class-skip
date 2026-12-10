@@ -48,7 +48,7 @@ let handler;
 globalThis.chrome={
   action:{onClicked:{addListener(){}}},
   runtime:{onMessage:{addListener:fn=>{handler=fn;}}},
-  tabs:{query:async()=>[],onRemoved:{addListener(){}}}
+  tabs:{query:async()=>[],onRemoved:{addListener(){}},onUpdated:{addListener(){}}}
 };
 await import('../public/browser-companion/worker.js');
 const sender={tab:{id:8},url:canvas+'/'};
