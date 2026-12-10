@@ -42,7 +42,7 @@ describe('Astra reading client', () => {
     vi.stubGlobal('fetch', fetcher);
     expect(await generateReadingContent(request())).toEqual({ text: '**A source-bound explanation.**' });
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(fetcher).toHaveBeenCalledWith('/api/reading/astra', expect.objectContaining({ method: 'POST', credentials: 'same-origin', redirect: 'error' }));
+    expect(fetcher).toHaveBeenCalledWith('/api/reading/gemini', expect.objectContaining({ method: 'POST', credentials: 'same-origin', redirect: 'error' }));
     expect(fetcher.mock.calls[0][1].headers).toEqual({ 'Content-Type': 'application/json' });
   });
 
@@ -95,6 +95,15 @@ describe('Astra reading client', () => {
   it('localizes errors and never forwards raw network errors', async () => {
     setCurrentAppLanguage('en');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('PRIVATE_CONNECTION_SENTINEL')));
-    await expect(generateReadingContent(request())).rejects.toThrow('Unable to connect to Astra');
+    await expect(generateReadingContent(request())).rejects.toThrow('Could not reach the Class Skip AI endpoint');
+  });
+
+  it('sends the selected model and the same context together', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ text: 'Reply' }));
+    vi.stubGlobal('fetch', fetcher);
+    await generateReadingContent(request(), { readingModel: 'alibaba/qwen3.5-plus' });
+    const [path, options] = fetcher.mock.calls[0];
+    expect(path).toBe('/api/reading/models');
+    expect(JSON.parse(options.body)).toMatchObject({ model: 'alibaba/qwen3.5-plus', messages: buildReadingAstraRequest(request()).messages });
   });
 });

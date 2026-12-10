@@ -210,6 +210,7 @@ export const createSkimExplanationStateFromLegacyMessage = (
   targetStyle: SkimExplanationStyle,
   createdAt = Date.now(),
   originalMedia?: ReadingMedia,
+  readingModel?: ChatMessage['readingModel'],
 ): SkimExplanationState => {
   const targetKey = getSkimExplanationVariantKey(targetDepth, targetStyle);
   const allSpineItemIds = draft.spineItems.map((item) => item.id);
@@ -229,6 +230,7 @@ export const createSkimExplanationStateFromLegacyMessage = (
     createdAt,
   };
   const generatedVariant: SkimExplanationVariant = {
+    ...(readingModel ? { readingModel } : {}),
     key: targetKey,
     depth: targetDepth,
     style: targetStyle,

@@ -1,3 +1,4 @@
+import type { ReadingModel } from '@/shared/readingModels';
 import { CASE_REASONING_RULES, isCaseUnderstanding } from '@/features/reader/understanding/caseReasoning';
 import { buildInterestEntryPrompt, INTEREST_ENTRY_STORY_RULES, type InterestEntryContext } from '@/features/reluctant/interestEntryPrompts';
 import { assertLectureCaseGenerationEnabled } from '@/features/reader/skim/lectureCaseRetirement';
@@ -91,6 +92,11 @@ const ai = {
   },
 };
 const readingAI = ai;
+function generateSkimTurn(params: GenerateContentParameters, model?: ReadingModel) {
+  return model
+    ? generateReadingContent(withCurrentOutputLanguage(params), { readingModel: model })
+    : readingAI.models.generateContent(params);
+}
 
 export interface TaskHugResponse {
   message: string;
@@ -3669,6 +3675,7 @@ export async function chatWithSkimAdaptiveTutor(
   mode: 'tutoring' | 'reading',
   docType: DocType = 'STEM',
   readingOptions?: {
+    readingModel?: ReadingModel;
     visualAids?: boolean;
     readingScope?: { pageStart: number; pageEnd: number; cropped: boolean };
     skimGranularity?: 'fine' | 'standard' | 'coarse';
@@ -3776,7 +3783,7 @@ ${scope.cropped ? `附件为裁剪后的 PDF：附件第 1 页对应应用内第
     });
     contents.push({ role: 'user', parts: currentParts });
 
-    const response = await ai.models.generateContent({
+    const response = await generateSkimTurn({
       model: 'gemini-3.8-flash',
       contents,
       config: {
@@ -3784,14 +3791,14 @@ ${scope.cropped ? `附件为裁剪后的 PDF：附件第 1 页对应应用内第
         ...(withMedia ? {responseMimeType: 'application/json', responseSchema: {type: Type.OBJECT, properties: {messageMarkdown:{type:Type.STRING}, ...readingMediaSchema}, required:['messageMarkdown']}} : {}),
         ...(abortSignal ? { abortSignal } : {})
       }
-    });
+    }, readingOptions?.readingModel);
 
     if (mode === 'reading' && !response.text?.trim()) {
       throw new Error(localizeText('这轮领读没有返回内容，请重试。', 'This reading turn was empty. Please try again.'));
     }
     return response.text || 'Thinking...';
   } catch (error) {
-    if (mode === 'reading' || isAbortLikeError(error)) {
+    if (mode === 'reading' || readingOptions?.readingModel || isAbortLikeError(error)) {
       throw error;
     }
     console.error('Skim Adaptive Tutor Error:', error);
@@ -3813,6 +3820,7 @@ type ContinuousLectureReadingOptions = {
 };
 
 export interface GenerateContinuousLectureTurnInput {
+  readingModel?: ReadingModel;
   docContent: string;
   history: ChatMessage[];
   newMessage: string;
@@ -3828,6 +3836,7 @@ export interface GenerateContinuousLectureTurnInput {
 }
 
 export interface GenerateContinuousLectureVariantInput {
+  readingModel?: ReadingModel;
   docContent: string;
   contentType?: SkimContentType;
   explanation: SkimExplanationState;
@@ -3840,6 +3849,7 @@ export interface GenerateContinuousLectureVariantInput {
 }
 
 export interface GenerateLegacyRecordExplanationVariantInput {
+  readingModel?: ReadingModel;
   docContent: string;
   contentType?: SkimContentType;
   legacyMessageMarkdown: string;
@@ -4062,7 +4072,7 @@ export const generateContinuousLectureTurn = async (
     });
     contents.push({ role: 'user', parts: currentParts });
 
-    const response = await readingAI.models.generateContent({
+    const response = await generateSkimTurn({
       model: 'gemini-3.8-flash',
       contents,
       config: {
@@ -4071,7 +4081,7 @@ export const generateContinuousLectureTurn = async (
         responseSchema: SKIM_EXPLANATION_RESPONSE_SCHEMA,
         ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
       },
-    });
+    }, input.readingModel);
     return parseContinuousLectureTurnDraft(response.text || '', input.pageStart, input.pageEnd, input.docContent.startsWith('data:application/pdf'));
   };
 
@@ -4130,7 +4140,7 @@ ${validationFeedback ? `
 【上一次输出未通过校验，必须修复】
 ${validationFeedback}
 只返回修复后的完整 JSON。` : ''}`;
-    const response = await readingAI.models.generateContent({
+    const response = await generateSkimTurn({
       model: 'gemini-3.8-flash',
       contents: [{
         role: 'user',
@@ -4142,7 +4152,7 @@ ${validationFeedback}
         responseSchema: SKIM_EXPLANATION_RESPONSE_SCHEMA,
         ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
       },
-    });
+    }, input.readingModel);
     return parseContinuousLectureTurnDraft(response.text || '', input.pageStart, input.pageEnd, input.docContent.startsWith('data:application/pdf'));
   };
 
@@ -4208,7 +4218,7 @@ export const generateContinuousLectureVariant = async (
   input: GenerateContinuousLectureVariantInput,
 ): Promise<SkimExplanationVariantDraft> => {
   const run = async (validationFeedback?: string): Promise<SkimExplanationVariantDraft> => {
-    const response = await readingAI.models.generateContent({
+    const response = await generateSkimTurn({
       model: 'gemini-3.8-flash',
       contents: [{
         role: 'user',
@@ -4220,7 +4230,7 @@ export const generateContinuousLectureVariant = async (
         responseSchema: SKIM_EXPLANATION_VARIANT_SCHEMA,
         ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
       },
-    });
+    }, input.readingModel);
     return parseContinuousLectureVariantDraft(response.text || '', input.pageStart, input.pageEnd, input.docContent.startsWith('data:application/pdf'));
   };
 

@@ -71,6 +71,7 @@ export interface SkimExplanationSpineItem {
 }
 
 export interface SkimExplanationVariant {
+  readingModel?: import('./shared/readingModels').ReadingModel;
   readingMedia?: ReadingMedia;
   key: SkimExplanationVariantKey;
   depth: SkimExplanationDepth;
@@ -107,6 +108,7 @@ export interface SkimModuleTakeaway {
 }
 
 export interface ChatMessage {
+  readingModel?: import('./shared/readingModels').ReadingModel;
   /** 新消息使用稳定 id；旧持久化消息缺省时由界面用 timestamp/index 兼容。 */
   id?: string;
   role: 'user' | 'model';

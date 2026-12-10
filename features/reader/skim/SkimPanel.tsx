@@ -1,3 +1,4 @@
+import { defaultReadingModel, isReadingModel, readingModels, type ReadingModel } from '@/shared/readingModels';
 import { previousLearnerRequest } from '@/shared/i18n/explanationTranslation';
 import { useReadingScroll } from '../mobile/useReadingScroll';
 import { flushSync, createPortal } from 'react-dom';
@@ -1524,6 +1525,12 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const draftToGuideLockRef = useRef(false);
   const notebookHintTimerRef = useRef<number | null>(null);
 
+  const [readingModel, setReadingModel] = useState<ReadingModel>(() => {
+    try {
+      const saved = localStorage.getItem('classskip-reading-model');
+      return isReadingModel(saved) ? saved : defaultReadingModel;
+    } catch { return defaultReadingModel; }
+  });
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const { markReplyArrival, replyArrivalRef } = useReplyArrival();
@@ -2108,6 +2115,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           let explanationDraft: Awaited<ReturnType<typeof generateContinuousLectureTurn>> | null = null;
           if (usesConnectedLectureExplanation) {
             explanationDraft = await generateContinuousLectureTurn({
+              readingModel,
               // 连接式讲解必须看到原 PDF，避免页码范围裁剪后 PDF 自身从 1 重新编号。
               docContent: pdfDataUrl || content,
               history: displayedHistory,
@@ -2132,7 +2140,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               payloadForTutor,
               modeToUse,
               docType,
-              { ...skimReadingOpts, ...(modeToUse === 'reading' ? { visualAids: true } : {}) },
+              { ...skimReadingOpts, readingModel, ...(modeToUse === 'reading' ? { visualAids: true } : {}) },
               abortController.signal,
               imagesToSend,
               skimContentType
@@ -2160,6 +2168,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               })
             : [];
           const aiMsg: ChatMessage = {
+              readingModel,
               id: messageId,
               role: 'model',
               text: normalizedResponse,
@@ -2246,6 +2255,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     });
     try {
       const draft = await generateLegacyRecordExplanationVariant({
+        readingModel,
         docContent: content,
         contentType: skimContentType,
         legacyMessageMarkdown: sourceMessage.text,
@@ -2275,6 +2285,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             targetStyle,
             Date.now(),
             message.readingMedia,
+            readingModel,
           ),
         };
       }));
@@ -2337,6 +2348,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         studyStyle === 'records' ? activeRecordCard : null,
       );
       const draft = await generateContinuousLectureVariant({
+        readingModel,
         docContent: content,
         contentType: skimContentType,
         explanation,
@@ -2368,6 +2380,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             variants: {
               ...current.variants,
               [targetKey]: {
+                readingModel,
                 key: targetKey,
                 depth: targetDepth,
                 style: targetStyle,
@@ -2704,6 +2717,17 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                 </button>
               </div>
             )}
+            <label className="reader-model-picker">
+              <span>{localizeText('本轮模型', 'Model for this turn', language)}</span>
+              <select value={readingModel} disabled={isExplanationBusy} onChange={event => {
+                const next = event.target.value;
+                if (!isReadingModel(next)) return;
+                setReadingModel(next);
+                try { localStorage.setItem('classskip-reading-model', next); } catch { /* Session-only selection. */ }
+              }}>
+                {Object.entries(readingModels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
             {/* 隐藏的文件选择器:由"图片"按钮触发 */}
             <input
                 ref={fileInputRef}
@@ -3520,6 +3544,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                  {messages.map((msg, idx) => {
                     const messageId = getStableMessageId(msg, idx);
                     const activeExplanationVariant = getActiveSkimExplanationVariant(msg);
+                    const displayedModel = activeExplanationVariant?.readingModel ?? msg.readingModel;
                     const explanationState = msg.skimExplanation;
                     const displayedText = getDisplayedSkimMessageText(msg);
                     const displayedMedia = getDisplayedSkimReadingMedia(msg);
@@ -3557,7 +3582,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                         }`}
                         >
                             {msg.role === 'model' && <span className="reading-reply-bookmark" aria-hidden="true" />}
-                            {msg.role === 'model' && <div className="reader-message-label"><span>{msg.skimReadingFormal ? '主线领读' : 'AI 回复'}</span><span aria-hidden="true" /></div>}
+                            {msg.role === 'model' && <div className="reader-message-label"><span>{msg.skimReadingFormal ? localizeText('主线领读', 'Guided reading', language) : localizeText('AI 回复', 'AI reply', language)}{isReadingModel(displayedModel) && ' · ' + readingModels[displayedModel]}</span><span aria-hidden="true" /></div>}
                             {msg.role === 'user' && stage !== 'diagnosis' && stage !== 'quiz' && (
                                 <button
                                     type="button"

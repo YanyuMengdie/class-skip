@@ -1,6 +1,7 @@
 import { authenticatedApiFetch, ApiPayloadSizeError } from '@/services/authenticatedApi';
 import type { GenerateContentParameters } from '@google/genai';
 import type { AppLanguage } from '@/types';
+import { defaultReadingModel, readingModels, type ReadingModel } from '@/shared/readingModels';
 import { getAIOutputLanguageInstruction, getCurrentAppLanguage } from '@/shared/i18n/appLanguage';
 
 type ReadingPart = { text: string } | { inlineData: { mimeType: string; data: string } };
@@ -66,7 +67,21 @@ export function buildReadingAstraRequest(params: GenerateContentParameters) {
 }
 
 const abortError = () => Object.assign(new Error('Reading request cancelled.'), { name: 'AbortError' });
-function safeError(code: string, english: boolean): Error {
+function safeError(code: string, english: boolean, model?: ReadingModel): Error {
+  if (model && model !== defaultReadingModel) {
+    const reasons: Record<string, [string, string]> = {
+      unauthorized: ['没有访问此模型的权限', 'Access denied'],
+      not_configured: ['尚未配置访问凭据', 'Credentials missing'],
+      billing_required: ['服务额度不足', 'Insufficient credits'],
+      rate_limit: ['请求频率或额度受限', 'Rate or quota limit reached'],
+      invalid_request: ['模型未接受本次材料或格式', 'The model did not accept this input'],
+      incomplete: ['回复未完整生成', 'Incomplete response'],
+      timeout: ['生成超时', 'Request timed out'],
+      network_error: ['无法连接领读服务', 'Could not reach the reading service'],
+    };
+    const reason = reasons[code] ?? ['服务暂时不可用', 'Model unavailable'];
+    return new ReadingAstraClientError(readingModels[model] + ' · ' + reason[english ? 1 : 0], code);
+  }
   const messages: Record<string, [string, string]> = {
     not_configured: ['尚未读取到 Gemini API 密钥，请检查副本配置。', 'The Gemini API key is not configured.'],
     unauthorized: ['Gemini 未接受当前密钥或模型权限，请检查 Gemini 账户配置。', 'Gemini did not accept the API key or model access.'],
@@ -94,10 +109,13 @@ export function readingOutputContract(language: AppLanguage, englishAssignment =
     ? 'EXPLICIT LEARNER LANGUAGE CONTRACT: Questions and options MUST be natural English in promptEn/optionsEn, regardless of app language. The learner explicitly requests faithful Chinese translations ONLY in promptZh/optionsZh; these must not add hints or answers. Reference answers and criteria may use the app language: ' + language + '. All IDs and enum values stay unchanged.'
     : getAIOutputLanguageInstruction(language);
 }
-export async function generateReadingContent(params: GenerateContentParameters, options: { profile?: 'course-brief'; outputLanguage?: AppLanguage; englishAssignment?: boolean } = {}): Promise<{ text: string; usage?: { inputTokens: number; outputTokens: number } }> {
+export async function generateReadingContent(params: GenerateContentParameters, options: { profile?: 'course-brief'; outputLanguage?: AppLanguage; englishAssignment?: boolean; readingModel?: ReadingModel } = {}): Promise<{ text: string; usage?: { inputTokens: number; outputTokens: number } }> {
   const english = getCurrentAppLanguage() === 'en';
   const request = buildReadingAstraRequest(params);
-  const body = { ...request, instructions: `${request.instructions}\n\n${readingOutputContract(options.outputLanguage ?? getCurrentAppLanguage(), options.englishAssignment)}`, ...(options.profile ? { profile: options.profile } : {}) };
+  const selected = options.readingModel;
+  const multiModel = selected && selected !== defaultReadingModel;
+  const errorForTurn = (code: string) => safeError(code, english, selected);
+  const body = { ...request, ...(multiModel ? { model: selected } : {}), instructions: `${request.instructions}\n\n${readingOutputContract(options.outputLanguage ?? getCurrentAppLanguage(), options.englishAssignment)}`, ...(options.profile ? { profile: options.profile } : {}) };
   const externalSignal = params.config?.abortSignal;
   if (externalSignal?.aborted) throw abortError();
   const controller = new AbortController();
@@ -108,14 +126,19 @@ export async function generateReadingContent(params: GenerateContentParameters, 
   try {
     let response: Response;
     try {
-      response = await authenticatedApiFetch('/api/reading/gemini', {
+      if (selected === 'bytedance/seed-2.1-turbo') {
+        const { prepareSeedReadingPages } = await import('./readingPageImages');
+        for (const message of body.messages) message.parts = await prepareSeedReadingPages(message.parts, controller.signal);
+      }
+      response = await authenticatedApiFetch(multiModel ? '/api/reading/models' : '/api/reading/gemini', {
         method: 'POST', credentials: 'same-origin', redirect: 'error', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
     } catch (error) {
+      if (error instanceof ReadingAstraClientError) throw error;
       if (error instanceof ApiPayloadSizeError) throw new ReadingAstraClientError(error.message, 'payload_too_large');
       if (externalSignal?.aborted) throw abortError();
-      throw safeError(timedOut ? 'timeout' : 'network_error', english);
+      throw errorForTurn(timedOut ? 'timeout' : 'network_error');
     }
     if (externalSignal?.aborted) throw abortError();
     let result: unknown;
@@ -123,14 +146,14 @@ export async function generateReadingContent(params: GenerateContentParameters, 
     catch {
       if (externalSignal?.aborted) throw abortError();
       // Platform failures may return HTML or plain text before our handler starts.
-      throw safeError(timedOut ? 'timeout' : response.status >= 500 ? 'server_error' : response.ok ? 'incomplete' : 'unavailable', english);
+      throw errorForTurn(timedOut ? 'timeout' : response.status >= 500 ? 'server_error' : response.ok ? 'incomplete' : 'unavailable');
     }
     if (externalSignal?.aborted) throw abortError();
     if (!response.ok) {
       const code = record(result) && record(result.error) && typeof result.error.code === 'string'
         ? result.error.code : response.status >= 500 ? 'server_error' : 'unavailable';
       if (code === 'cancelled') throw abortError();
-      const failure = safeError(code, english);
+      const failure = errorForTurn(code);
       const diagnostics = record(result) && record(result.error) && record(result.error.diagnostics) ? result.error.diagnostics : undefined;
       if (failure instanceof ReadingAstraClientError && diagnostics
         && ['waiting_for_response', 'reading_response', 'parsing_response'].includes(String(diagnostics.stage))
@@ -153,7 +176,7 @@ export async function generateReadingContent(params: GenerateContentParameters, 
       }
       throw failure;
     }
-    if (!record(result) || typeof result.text !== 'string' || !result.text.trim()) throw safeError('incomplete', english);
+    if (!record(result) || typeof result.text !== 'string' || !result.text.trim()) throw errorForTurn('incomplete');
     const usage = record(result.usage) && typeof result.usage.inputTokens === 'number' && typeof result.usage.outputTokens === 'number'
       ? { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens } : undefined;
     return { text: result.text, ...(usage ? { usage } : {}) };

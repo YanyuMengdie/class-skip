@@ -76,6 +76,22 @@
   --tw-ring-shadow: 0 0 transparent;
 }
 .reader-record-context { padding: 11px 23px; }
+.reader-model-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--reader-muted);
+  font-size: 12px;
+}
+.reader-model-picker select {
+  max-width: 100%;
+  color: var(--reader-green);
+  background: var(--reader-sage);
+  border: 1px solid var(--reader-line);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font: inherit;
+}
 
 .reader-transcript-frame {
   display: flex;

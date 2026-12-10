@@ -7,8 +7,9 @@ export async function authenticatedApiFetch(path: string, init: RequestInit = {}
   const headers = new Headers(init.headers);
   const blob = typeof init.body === 'string' ? new Blob([init.body], { type: 'application/json' }) : init.body instanceof Blob ? init.body : undefined;
   if (!blob || blob.size <= 4_000_000) return fetch(path, { ...init, headers, credentials: 'same-origin', redirect: 'error' });
-  const allowed = path === '/api/reading/gemini' || path === '/api/elevenlabs/transcribe';
-  if (!allowed || blob.size > (path === '/api/reading/gemini' ? 48 : 128) * 1024 * 1024) {
+  const reading = path === '/api/reading/gemini' || path === '/api/reading/models';
+  const allowed = reading || path === '/api/elevenlabs/transcribe';
+  if (!allowed || blob.size > (reading ? 48 : 128) * 1024 * 1024) {
     throw new ApiPayloadSizeError('这次资料超过单次处理大小，请减少所选页面或使用较小的文件。');
   }
   const { auth } = await import('./firebase');
