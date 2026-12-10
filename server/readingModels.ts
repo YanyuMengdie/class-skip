@@ -14,15 +14,13 @@ function contentPart(part: ReadingAstraPart) {
 }
 
 export async function requestReadingModel(gatewayKey: string, raw: unknown,
-  options: { signal?: AbortSignal; fetch?: typeof fetch; openAIKey?: string } = {}) {
+  options: { signal?: AbortSignal; fetch?: typeof fetch } = {}) {
   if (!raw || typeof raw !== 'object' || !('model' in raw)) throw new ExamAstraError('invalid_request', 400, 'Missing model.');
   const { model, ...body } = raw;
   if (!isReadingModel(model) || model === defaultReadingModel) throw new ExamAstraError('invalid_request', 400, 'Unknown model.');
   const request = parseReadingAstraRequest(body);
   const format = request.schema === undefined ? undefined : readingAstraFormat(request.schema);
-  const openAIKey = options.openAIKey ?? process.env.OPENAI_API_KEY;
-  const direct = model === 'openai/gpt-5-mini' && !!openAIKey;
-  const token = direct ? openAIKey : gatewayKey || (process.env.VERCEL ? await getVercelOidcToken().catch(() => '') : '');
+  const token = gatewayKey || (process.env.VERCEL ? await getVercelOidcToken().catch(() => '') : '');
   if (!token) throw new ExamAstraError('not_configured', 503, 'Reading model credentials missing.');
 
   // Some providers support JSON via instructions only. Preserve the same schema and app validation for all.
@@ -36,15 +34,19 @@ export async function requestReadingModel(gatewayKey: string, raw: unknown,
   const timeout = AbortSignal.timeout(ASTRA_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
   try {
-    const response = await (options.fetch ?? fetch)(direct ? 'https://api.openai.com/v1/chat/completions' : 'https://ai-gateway.vercel.sh/v1/chat/completions', {
+    const response = await (options.fetch ?? fetch)('https://ai-gateway.vercel.sh/v1/chat/completions', {
       method: 'POST', signal, redirect: 'error', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: direct ? model.slice('openai/'.length) : model,
+        model,
         messages: [{ role: 'system', content: instructions }, ...messages],
-        ...(direct ? { max_completion_tokens: request.maxOutputTokens } : { max_tokens: request.maxOutputTokens }),
+        max_tokens: request.maxOutputTokens,
       }),
     });
     if (!response.ok) {
+      if (response.status === 403) {
+        const detail = await response.json().catch(() => null);
+        if (/free tier/i.test(detail?.error?.message ?? '')) throw new ExamAstraError('gateway_tier', 403, 'This model requires paid gateway credits.');
+      }
       const codes: Record<number, string> = { 400: 'invalid_request', 401: 'unauthorized', 402: 'billing_required', 403: 'unauthorized', 404: 'model_unavailable', 413: 'invalid_request', 429: 'rate_limit' };
       throw new ExamAstraError(codes[response.status] ?? 'unavailable', response.status, 'Reading provider rejected the request.');
     }

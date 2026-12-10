@@ -19,7 +19,7 @@ describe('reading model selection', () => {
     }));
     const reply = await requestReadingModel('gateway-test', {
       ...turn, model, schema: { type: 'OBJECT', properties: { messageMarkdown: { type: 'STRING' } } },
-    }, { openAIKey: '', fetch: upstream as typeof fetch });
+    }, { fetch: upstream as typeof fetch });
     const sent = JSON.parse(String(upstream.mock.calls[0][1].body));
     expect(sent.model).toBe(model);
     expect(sent.messages.slice(1).map((m: { content: string }) => m.content)).toEqual(['Source page 3', 'Earlier Gemini explanation', 'Explain it again']);

@@ -2725,7 +2725,10 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                 setReadingModel(next);
                 try { localStorage.setItem('classskip-reading-model', next); } catch { /* Session-only selection. */ }
               }}>
-                {Object.entries(readingModels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                {Object.entries(readingModels).map(([id, label]) => <option key={id} value={id}>{label}{
+                  id === 'anthropic/claude-sonnet-4.6' ? localizeText('（需网关付费额度）', ' (paid gateway credits)', language)
+                  : id === 'deepseek/deepseek-v3.1' ? localizeText('（文字）', ' (text)', language) : ''
+                }</option>)}
               </select>
             </label>
             {/* 隐藏的文件选择器:由"图片"按钮触发 */}

@@ -72,6 +72,7 @@ function safeError(code: string, english: boolean, model?: ReadingModel): Error 
     const reasons: Record<string, [string, string]> = {
       unauthorized: ['没有访问此模型的权限', 'Access denied'],
       not_configured: ['尚未配置访问凭据', 'Credentials missing'],
+      gateway_tier: ['此型号需要 Vercel AI Gateway 的付费额度，当前项目尚未开通。', 'This model requires paid Vercel AI Gateway credits for this project.'],
       billing_required: ['服务额度不足', 'Insufficient credits'],
       rate_limit: ['请求频率或额度受限', 'Rate or quota limit reached'],
       invalid_request: ['模型未接受本次材料或格式', 'The model did not accept this input'],
@@ -126,9 +127,10 @@ export async function generateReadingContent(params: GenerateContentParameters, 
   try {
     let response: Response;
     try {
-      if (selected === 'bytedance/seed-2.1-turbo') {
-        const { prepareSeedReadingPages } = await import('./readingPageImages');
-        for (const message of body.messages) message.parts = await prepareSeedReadingPages(message.parts, controller.signal);
+      const adaptsPdf = selected === 'bytedance/seed-2.1-turbo' || selected === 'alibaba/qwen3.5-plus' || selected === 'deepseek/deepseek-v3.1';
+      if (adaptsPdf && body.messages.some(message => message.parts.some(part => 'inlineData' in part))) {
+        const { prepareReadingPages } = await import('./readingPageImages');
+        for (const message of body.messages) message.parts = await prepareReadingPages(message.parts, selected === 'deepseek/deepseek-v3.1', controller.signal, english);
       }
       response = await authenticatedApiFetch(multiModel ? '/api/reading/models' : '/api/reading/gemini', {
         method: 'POST', credentials: 'same-origin', redirect: 'error', signal: controller.signal,

@@ -116,8 +116,8 @@ export default defineConfig(({ mode }) => {
         examAstraProxy(() => loadEnv(mode, path.resolve(__dirname), '').GEMINI_API_KEY || ''),
         readingAstraProxy(() => loadEnv(mode, path.resolve(__dirname), '').GEMINI_API_KEY || ''),
         localAstraProxy({ name: 'class-skip-reading-models', path: '/api/reading/models', maxBodyBytes: 48 * 1024 * 1024,
-          readKey: () => env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN || env.OPENAI_API_KEY || '',
-          request: (_key, body, options) => requestReadingModel(env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN || '', body, { ...options, openAIKey: env.OPENAI_API_KEY }),
+          readKey: () => env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN || '',
+          request: requestReadingModel,
         }),
         // Flash outputs text only. Images and realtime transcription retain dedicated providers.
         imagesAstraProxy(() => loadEnv(mode, path.resolve(__dirname), '').OPENAI_API_KEY || ''),
