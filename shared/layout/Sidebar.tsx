@@ -359,6 +359,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [isAddingEvent, setIsAddingEvent] = useState(false);
   const [newEventTitle, setNewEventTitle] = useState('');
   const [isLoadingCalendar, setIsLoadingCalendar] = useState(false);
+  useEffect(() => {
+    const saved = (e: Event) => {
+      const item = (e as CustomEvent<CalendarEvent>).detail;
+      if (item.userId === user?.uid) setEvents(prev => [...prev.filter(row => row.id !== item.id), item]);
+    };
+    window.addEventListener('cat-calendar-saved', saved);
+    return () => window.removeEventListener('cat-calendar-saved', saved);
+  }, [user?.uid]);
 
   // --- MEMO STATES (Cloud Synced) ---
   const [memos, setMemos] = useState<Memo[]>([]); // No mock data
@@ -878,7 +886,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                           <button onClick={() => handleDeleteEvent(evt.id)} className="text-stone-300 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity"><X className="w-3 h-3" /></button>
                                       </div>
                                       <div className="flex items-center space-x-2 mt-1 text-[10px] text-stone-400">
-                                          <Clock className="w-3 h-3" /> <span>{evt.startTime} - {evt.endTime}</span>
+                                          <Clock className="w-3 h-3" /> <span>{[evt.startTime, evt.endTime].filter(Boolean).join(' - ') || '时间待定'}</span>
                                       </div>
                                   </div>
                               </div>

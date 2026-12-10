@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "逃课神器 · 浏览器小猫",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "action": {"default_title":"在这一页打开浏览器小猫"},
   "description": "查看 Quercus 课程，查找资料和已打开的网页。",
   "permissions": [
@@ -36,6 +36,8 @@
     {
       "resources": [
         "widget.js",
+        "dictation.js",
+        "calendar.js",
         "companion.css",
         "core.js"
       ],

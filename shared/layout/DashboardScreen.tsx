@@ -449,6 +449,31 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   }, [initialTab]);
 
   useEffect(() => {
+    const saved = (e: Event) => {
+      const item = (e as CustomEvent<CalendarEvent>).detail;
+      if (item.userId !== user?.uid) return;
+      setEvents(prev => [...prev.filter(row => row.id !== item.id), item]);
+      setActiveTab('calendar');
+      setCalendarView('personal');
+      setCurrentDate(new Date(item.dateStr + 'T12:00:00'));
+      setSelectedDateStr(item.dateStr);
+    };
+    const navigate = (e: Event) => {
+      const tab = (e as CustomEvent).detail;
+      if (!['calendar', 'memo', 'settings', 'library'].includes(tab)) return;
+      e.preventDefault();
+      if (tab === 'calendar') setCalendarView('personal');
+      setActiveTab(tab);
+    };
+    window.addEventListener('cat-calendar-saved', saved);
+    window.addEventListener('cat-dashboard-open', navigate);
+    return () => {
+      window.removeEventListener('cat-calendar-saved', saved);
+      window.removeEventListener('cat-dashboard-open', navigate);
+    };
+  }, [user?.uid]);
+
+  useEffect(() => {
     let cancelled = false;
     setSessions([]); setJointReviewPacks([]); setEvents([]); setMemos([]);
     setActiveFolderId('all'); setArchiveView(false);
@@ -2428,7 +2453,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <span className="mt-1 w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-slate-800">{event.title}</p>
-                    <p className="text-xs text-slate-400 mt-1">{event.startTime} - {event.endTime}</p>
+                    <p className="text-xs text-slate-400 mt-1">{[event.startTime, event.endTime].filter(Boolean).join(' - ') || text('时间待定', 'Time to be set')}</p>
                   </div>
                   <button
                     type="button"

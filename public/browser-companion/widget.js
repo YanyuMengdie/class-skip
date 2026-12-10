@@ -1,4 +1,6 @@
 import {browserCommand,intent,safeLink,studyOrigins,productionStudy} from './core.js';
+import {createDictation} from './dictation.js';
+import {calendarDraft,showCalendarDraft} from './calendar.js';
 export async function mount({css,send,prefs}){
   const old=document.querySelector('#class-skip-companion');
   if(old && (!send||old.dataset.live))return;
@@ -11,7 +13,7 @@ export async function mount({css,send,prefs}){
   const $=sel=>root.querySelector(sel);
   $('link').href=css;
   const panel=$('section'), log=$('main'), input=$('textarea');
-  $('small').textContent=send?'已连接浏览器':'可打开网页和搜索';
+  $('small').textContent=send?'已连接浏览器扩展':'书房操作 · 打开网页和搜索';
   if(!send){
     const setup=document.createElement('details');
     const title=document.createElement('summary');title.textContent='启用跨标签页操作';
@@ -19,7 +21,7 @@ export async function mount({css,send,prefs}){
     instructions.textContent='在 Chrome 或 Edge 的扩展管理页打开开发者模式，加载本项目的 public/browser-companion 文件夹。刷新书房后，可以列出和切换当前窗口的标签页。在其他网页点工具栏的小猫扩展，即可在那一页叫它。';
     setup.append(title,instructions);$('footer').append(setup);
   }
-  let generation=0, recognition, selected='',timer, busy=false;
+  let generation=0, selected='',timer, busy=false, dictating=false;
   const inStudy=studyOrigins.includes(location.origin) || !send;
   const studyUrl=inStudy?location.origin:productionStudy;
   const memoryKey='class-skip-cat-conversation-v1';
@@ -42,33 +44,50 @@ export async function mount({css,send,prefs}){
     if(tabId)a.onclick=async e=>{e.preventDefault();if(!await send({action:'focus',tabId}))line('这个标签页已经关闭。');};
     log.append(a);
   }
-  function toggle(open){panel.hidden=!open;$('#cat').setAttribute('aria-expanded',String(open));$('aside').hidden=true;if(open)input.focus();else recognition?.abort();}
+  const voice=createDictation({input,button:$('#voice'),inStudy,notice:line,onActive(active){
+    dictating=active;$('#submit').disabled=busy||active;
+  }});
+  window.addEventListener('pagehide',()=>voice.cancel());
+  function toggle(open){panel.hidden=!open;$('#cat').setAttribute('aria-expanded',String(open));$('aside').hidden=true;if(open)input.focus();else voice.cancel();}
   $('#cat').onclick=()=>toggle(panel.hidden);$('#close').onclick=()=>toggle(false);
   document.addEventListener('class-skip-cat-open',()=>{if(host.isConnected)toggle(true);});
   function existing(){return document.querySelector('.companion-launcher');}
   const sync=()=>{$('#cat').hidden=!!existing();};
-  const obs=new MutationObserver(()=>{if(host.isConnected)sync();else obs.disconnect();});
+  const obs=new MutationObserver(()=>{if(host.isConnected)sync();else {voice.cancel();obs.disconnect();clearInterval(timer);}});
   obs.observe(document.body,{childList:true,subtree:true});sync();
   document.addEventListener('selectionchange',()=>{const s=window.getSelection()?.toString().trim();if(s)selected=s.slice(0,6000);});
   function schedule(minutes){clearInterval(timer);if(minutes>0)timer=setInterval(()=>{if(host.isConnected&&panel.hidden&&!document.hidden&&!existing()){$('aside').hidden=false;setTimeout(()=>$('aside').hidden=true,4200);}},minutes*60000);}
   const saved=await prefs.get();$('select').value=String(saved??60);schedule(+$('select').value);
   $('select').onchange=()=>{const minutes=+$('select').value;prefs.set(minutes);schedule(minutes);};
-  function running(state){busy=state;$('#submit').disabled=state;$('#stop').hidden=!state;}
-  $('#stop').onclick=()=>{generation++;running(false);recognition?.abort();chatController?.abort();send?.({action:'stop'});line('已停止。');};
-  const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
-  $('#voice').onclick=()=>{if(!Speech){line('此浏览器不支持语音识别，可以用键盘输入。');return;}
-    if(recognition){recognition.stop();return;}
-    const rec=new Speech();recognition=rec;rec.lang='zh-CN';rec.onresult=e=>{input.value+=e.results[0][0].transcript;input.focus();};
-    rec.onerror=e=>line('语音输入未完成 · '+e.error);rec.onend=()=>{recognition=null;$('#voice').textContent='语音输入';};
-    try{rec.start();$('#voice').textContent='结束录音';}catch{recognition=null;line('麦克风暂不可用。');}
-  };
+  function running(state){busy=state;$('#submit').disabled=state||dictating;$('#stop').hidden=!state;}
+  $('#stop').onclick=()=>{generation++;running(false);chatController?.abort();send?.({action:'stop'});line('已停止。');};
+  $('#voice').onclick=voice.toggle;
   $('form').onsubmit=async e=>{
-    e.preventDefault();const q=input.value.trim();if(!q||busy)return;input.value='';line(q,'user');
+    e.preventDefault();const q=input.value.trim();if(!q||busy||dictating)return;input.value='';line(q,'user');
     const previous=history.filter(t=>t.role==='user').reverse().find(t=>intent(t.content)==='examScope');
     const course=q.match(/[A-Z]{2,5}\s*\d{3}/i)?.[0];
     let query=previous && course && /^(?:那|换成|再查)|呢[？?]?$/.test(q) && q.length<30 && !/作业|课件/.test(q)
       ? course+' 的期末考试范围' : q;
     remember('user',q);
+    const report=message=>{remember('assistant',message);line(message);};
+    const draft=calendarDraft(q);
+    if(draft){
+      if(inStudy)showCalendarDraft(log,draft,report);
+      else { report('回到书房里的小猫，就能把这条日程保存到你的日历。');link('打开书房',studyUrl); }
+      return;
+    }
+    const destination=q.match(/^(?:小猫[，, ]*|请|麻烦|帮我)*(?:打开|去|进入|切到)(?:书房的|我的)?(日历|便签|设置|资料库)[。！!]?$/);
+    if(inStudy && destination){
+      const tab={日历:'calendar',便签:'memo',设置:'settings',资料库:'library'}[destination[1]];
+      if(!window.dispatchEvent(new CustomEvent('cat-dashboard-open',{cancelable:true,detail:tab})))report('已打开'+destination[1]+'。');
+      else report('回到书房首页后，可以让我打开'+destination[1]+'。');
+      return;
+    }
+    if(/(?:能|可以|会).{0,8}(?:控制|操控|操作)(?:我的?)?(?:电脑|浏览器)(?:吗|么|嘛|[?？]|$)/.test(q)){
+      report((inStudy?'我能在书房里记日程，也能打开网页、搜索和滚动当前页。':'我能打开网页、搜索和滚动当前页。')+
+        (send?'扩展已连接，也能列出和切换标签页。':'连接浏览器扩展后，还能列出和切换标签页。')+'桌面上的其他软件由你操作。');
+      return;
+    }
     const command=browserCommand(query);
     let mode=command?'browser':intent(query,selected);
     const ticket=++generation;

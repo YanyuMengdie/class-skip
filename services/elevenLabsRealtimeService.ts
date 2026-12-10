@@ -30,9 +30,10 @@ let lastCommitted = '';
 let lastCommittedAt = 0;
 let activeMicrophoneDeviceId: string | undefined;
 
-const fetchRealtimeToken = async (): Promise<string> => {
+export const fetchRealtimeToken = async (signal?: AbortSignal): Promise<string> => {
   const response = await authenticatedApiFetch('/api/elevenlabs/realtime-token', {
     method: 'POST',
+    signal,
     headers: { Accept: 'application/json' },
   });
   const payload = await response.json().catch(() => ({})) as { token?: string; error?: string };
@@ -47,6 +48,19 @@ const clearReconnectTimer = () => {
   reconnectTimer = null;
 };
 
+// Each caller owns its connection and microphone lifetime.
+export function openScribeMicrophone(token: string, deviceId?: string) {
+  return Scribe.connect({
+    token, modelId: 'scribe_v2_realtime',
+    microphone: {
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+      echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1,
+    },
+    commitStrategy: CommitStrategy.VAD, vadSilenceThresholdSecs: 0.8, vadThreshold: 0.4,
+    minSpeechDurationMs: 120, minSilenceDurationMs: 450, includeLanguageDetection: true, noVerbatim: false,
+  });
+}
+
 const connect = async (generation: number, reconnecting: boolean) => {
   const handlers = activeHandlers;
   if (!handlers || manuallyStopped || generation !== activeGeneration) return;
@@ -55,25 +69,7 @@ const connect = async (generation: number, reconnecting: boolean) => {
   try {
     const token = await fetchRealtimeToken();
     if (manuallyStopped || generation !== activeGeneration) return;
-
-    const nextConnection = Scribe.connect({
-      token,
-      modelId: 'scribe_v2_realtime',
-      microphone: {
-        ...(activeMicrophoneDeviceId ? { deviceId: { exact: activeMicrophoneDeviceId } } : {}),
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1,
-      },
-      commitStrategy: CommitStrategy.VAD,
-      vadSilenceThresholdSecs: 0.8,
-      vadThreshold: 0.4,
-      minSpeechDurationMs: 120,
-      minSilenceDurationMs: 450,
-      includeLanguageDetection: true,
-      noVerbatim: false,
-    });
+    const nextConnection = openScribeMicrophone(token, activeMicrophoneDeviceId);
     connection = nextConnection;
 
     nextConnection.on(RealtimeEvents.OPEN, () => {

@@ -2,8 +2,10 @@ import 'katex/dist/katex.min.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from '@/App';
+import { installCompanionDictation } from '@/services/companionDictation';
 import { generateReadingContent } from '@/services/readingAstraClient';
 
+installCompanionDictation();
 const catRequests = new Map<string, AbortController>();
 window.addEventListener('cat-ai-stop', event => catRequests.get((event as CustomEvent).detail)?.abort());
 window.addEventListener('cat-ai', async event => {

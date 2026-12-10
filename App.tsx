@@ -27,6 +27,7 @@ import '@/features/reader/mobile/mobileReading.css';
 import { acquireReadingLease, observeReading } from '@/services/readingPresence';
 import { ReadingSyncError } from '@/services/readingSyncStatus';
 import { refreshStudyIfClean } from '@/services/firebase';
+import { listenForCompanionCalendar } from '@/services/companionCalendar';
 import { updateReadingMessages } from '@/features/reader/skim/readingSessionUpdates';
 import { SkimRecordShelf } from '@/features/reader/skim/SkimRecordShelf';
 import { SessionTabInk, type SessionTabInkPosition } from '@/features/reader/motion/SessionTabInk';
@@ -786,6 +787,9 @@ const App: React.FC = () => {
   const quickStudyOwner = useRef(user.uid);
   quickStudyOwner.current = user.uid;
   const [authLoading, setAuthLoading] = useState(true);
+  useEffect(() => {
+    if (!authLoading) return listenForCompanionCalendar(user);
+  }, [authLoading, user]);
   useEffect(() => {
     if (authLoading || !isCloudUser(user)) return;
     const timer = setTimeout(() => void prepareRecentLectures(user, appLanguage).catch(() => {}), 4000);

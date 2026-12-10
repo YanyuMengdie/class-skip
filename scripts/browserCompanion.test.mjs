@@ -1,6 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {canvas,intent,safeLink} from '../public/browser-companion/core.js';
+import {calendarDraft} from '../public/browser-companion/calendar.js';
+import {createDictation} from '../public/browser-companion/dictation.js';
+
+test('prepares the requested calendar entry with a local date and an optional time',()=>{
+  const today = new Date(2026, 11, 10);
+  assert.deepEqual(calendarDraft('你能不能在这个逃课神器的页面里帮我在日历里面记录我有个考试在12月13号', today),
+    { title:'考试', dateStr:'2026-12-13', startTime:'', type:'exam' });
+  assert.deepEqual(calendarDraft('帮我记下十二月十三号下午三点半的 PSY473 期末考试', today),
+    { title:'PSY473 期末考试', dateStr:'2026-12-13', startTime:'15:30', type:'exam' });
+  assert.equal(calendarDraft('帮我记下2月30日的考试', today).dateStr, '');
+  assert.equal(calendarDraft('帮我查查考试范围', today), null);
+  assert.equal(calendarDraft('不要记录12月13号的考试', today), null);
+});
+
+test('dictation revises interim words and survives a native no-speech cycle until stopped', async t=>{
+  const browser = new EventTarget();
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => setImmediate(fn));
+  let rec, starts = 0;
+  browser.SpeechRecognition = class {
+    constructor(){rec = this;}
+    start(){starts++;}
+    stop(){this.onend();}
+    abort(){}
+  };
+  const previous = globalThis.window;
+  globalThis.window = browser;
+  t.after(()=>{if(previous)globalThis.window=previous;else delete globalThis.window;});
+  const input = {value:'原稿。'}, button = {}, notices = [];
+  const control = createDictation({input,button,inStudy:false,notice:text=>notices.push(text),onActive(){}});
+  control.toggle();
+  assert.ok(rec.continuous && rec.interimResults);
+  rec.onresult({results:[[{transcript:'第'}]]});
+  rec.onresult({results:[[{transcript:'第一句。'}]]});
+  rec.onerror({error:'no-speech'}); rec.onend();
+  await new Promise(setImmediate);
+  assert.equal(starts,2);
+  rec.onresult({results:[[{transcript:'第二句。'}]]});
+  control.toggle();
+  assert.equal(input.value,'原稿。第一句。第二句。');
+  assert.equal(input.readOnly,false);
+  assert.deepEqual(notices,[]);
+});
 
 let handler;
 globalThis.chrome={
