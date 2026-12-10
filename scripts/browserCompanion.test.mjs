@@ -33,13 +33,13 @@ test('dictation revises interim words and survives a native no-speech cycle unti
   control.toggle();
   assert.ok(rec.continuous && rec.interimResults);
   rec.onresult({results:[[{transcript:'第'}]]});
-  rec.onresult({results:[[{transcript:'第一句。'}]]});
+  rec.onresult({results:[[{transcript:'First sentence.'}]]});
   rec.onerror({error:'no-speech'}); rec.onend();
   await new Promise(setImmediate);
   assert.equal(starts,2);
-  rec.onresult({results:[[{transcript:'第二句。'}]]});
+  rec.onresult({results:[[{transcript:'Second sentence.'}]]});
   control.toggle();
-  assert.equal(input.value,'原稿。第一句。第二句。');
+  assert.equal(input.value,'原稿。First sentence. Second sentence.');
   assert.equal(input.readOnly,false);
   assert.deepEqual(notices,[]);
 });

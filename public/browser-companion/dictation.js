@@ -1,5 +1,5 @@
 function append(left, right) {
-  const separator = /[a-z0-9]$/i.test(left) && /^[a-z0-9]/i.test(right) ? ' ' : '';
+  const separator = /[a-z0-9.,!?;:]$/i.test(left) && /^[a-z0-9]/i.test(right) ? ' ' : '';
   return left + separator + right;
 }
 
