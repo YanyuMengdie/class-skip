@@ -35,4 +35,12 @@ describe('source-grounded lecture recall',()=>{
     const missing={...feedback,findings:[{...feedback.findings[0],kind:'missing' as const,learnerQuote:''}]};
     expect(validateFeedback(missing,question,'',true)).toBe(missing);
   });
+  it('requires a focused retry question for new feedback on each missed point',async()=>{
+    const gap = {...feedback.findings[0],kind:'missing',learnerQuote:''};
+    generate.mockResolvedValueOnce({text:JSON.stringify({findings:[gap],followUp:'Try again?'})});
+    await expect(assessRecall(question,'',options)).rejects.toThrow(/verified/);
+    const practicePrompt='How did conflicting cues affect response time?';
+    generate.mockResolvedValueOnce({text:JSON.stringify({findings:[{...gap,practicePrompt}],followUp:''})});
+    expect((await assessRecall(question,'',options)).findings[0].practicePrompt).toBe(practicePrompt);
+  });
 });

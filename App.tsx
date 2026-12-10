@@ -39,6 +39,7 @@ import { GalgameOverlay } from '@/components/GalgameOverlay';
 import { GalgameSettings } from '@/components/GalgameSettings';
 import { WelcomeScreen } from '@/shared/layout/WelcomeScreen';
 import { LittleReadingPage } from '@/features/littleReading/LittleReadingPage';
+import { RecallLibraryPage } from '@/features/reader/recall/RecallPractice';
 import { prepareRecentLectures } from '@/services/littleReadingService';
 import { DashboardScreen } from '@/shared/layout/DashboardScreen';
 import { QuizReviewPanel } from '@/features/review/tools/QuizReviewPanel';
@@ -446,6 +447,12 @@ const App: React.FC = () => {
   // --- STATE DECLARATIONS ---
   const [hasStarted, setHasStarted] = useState(false);
   const [littleReadingOpen, setLittleReadingOpen] = useState(() => new URLSearchParams(window.location.search).get('read') === '1');
+  const [recallOpen, setRecallOpen] = useState(() => new URLSearchParams(window.location.search).get('practice') === 'recall');
+  useEffect(() => {
+    const sync = () => setRecallOpen(new URLSearchParams(window.location.search).get('practice') === 'recall');
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
   const [shellMode, setShellMode] = useState<'dashboard' | 'study'>('dashboard');
   const [quickStudyBusy, setQuickStudyBusy] = useState(false);
   const [quickStudyNotice, setQuickStudyNotice] = useState('');
@@ -4529,7 +4536,22 @@ const App: React.FC = () => {
     const url = new URL(window.location.href); url.searchParams.delete('read'); window.history.replaceState(null, '', url);
     setLittleReadingOpen(false);
   };
-  if (!hasStarted && !isMobileReader && !littleReadingOpen) {
+  const openRecall = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('practice', 'recall');
+    window.history.pushState({ fromRecallLibrary: true }, '', url);
+    setRecallOpen(true);
+  };
+  const closeRecall = () => {
+    setHasStarted(true);
+    setDashboardInitialTab('library');
+    if (window.history.state?.fromRecallLibrary) { window.history.back(); return; }
+    const url = new URL(window.location.href);
+    url.searchParams.delete('practice');
+    window.history.replaceState(window.history.state, '', url);
+    setRecallOpen(false);
+  };
+  if (!hasStarted && !isMobileReader && !littleReadingOpen && !recallOpen) {
     return <>{deviceSwitch}<WelcomeScreen onReadALittle={openLittleReading} onStart={() => { setHasStarted(true); setDashboardInitialTab('library'); setShellMode('dashboard'); }} /></>;
   }
 
@@ -4542,6 +4564,7 @@ const App: React.FC = () => {
     );
   }
 
+  if (recallOpen) return <RecallLibraryPage key={user.uid} user={user} close={closeRecall}/>;
   if (littleReadingOpen) {
     return <><LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
       <LittleReadingPage key={`${user.uid}:${appLanguage}`} user={user} onBack={closeLittleReading} onLogin={handleLogin}
@@ -4553,7 +4576,7 @@ const App: React.FC = () => {
     return <><LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
       {shellMode === 'dashboard' ? <MobileLibrary user={user} cloudAvailable={isCloudUser(authUser)} onUseCloud={() => setUseLocalWorkspace(false)} onLogin={handleLogin}
         onOpen={session => { setHasStarted(true); void handleRestoreCloudSession(session); }} busy={isOpeningStudyFile || quickStudyBusy}
-        onFull={() => void changeReaderDevice()} onReadALittle={openLittleReading} onQuickStudy={() => { setHasStarted(true); void handleQuickStudy(); }} notice={quickStudyNotice || storageError} />
+        onFull={() => void changeReaderDevice()} onOpenRecall={openRecall} onReadALittle={openLittleReading} onQuickStudy={() => { setHasStarted(true); void handleQuickStudy(); }} notice={quickStudyNotice || storageError} />
         : <MobileReader title={fileName || uiText('领读', 'Guided reading')} sessions={skimSessions} activeIndex={activeSkimIndex}
           onSelect={index => { setActiveSkimIndex(index); setViewMode('skim'); }} onAdd={handleAddSkimSession}
           busy={skimActiveLoading || isOpeningStudyFile || refreshingReading || remoteReadingBusy} loading={isOpeningStudyFile}
@@ -4591,6 +4614,7 @@ const App: React.FC = () => {
           onRestoreSession={handleRestoreCloudSession}
           onQuickStudy={() => void handleQuickStudy()}
           onReadALittle={openLittleReading}
+          onOpenRecall={openRecall}
           quickStudyBusy={quickStudyBusy || skimActiveLoading || tutorActiveLoading || isGeneratingAI || isChatLoading}
           quickStudyNotice={quickStudyNotice}
           onUpload={handleFileUpload}

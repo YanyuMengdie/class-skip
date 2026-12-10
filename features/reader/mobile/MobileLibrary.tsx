@@ -1,5 +1,5 @@
 import { watchLibraryMetadata } from '@/services/libraryArchiveService';
-import { RecallEntry } from '@/features/reader/recall/RecallPractice';
+import { RecallLibraryEntry } from '@/features/reader/recall/RecallPractice';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Archive, Check, ArrowLeft, ArrowRight, BookOpen, FileText, Folder, Loader2, RefreshCw } from 'lucide-react';
 import type { CloudSession } from '@/types';
@@ -18,6 +18,7 @@ export function MobileLibrary({
   onFull,
   onQuickStudy,
   onReadALittle,
+  onOpenRecall,
   notice,
   onUseCloud,
   cloudAvailable,
@@ -29,6 +30,7 @@ export function MobileLibrary({
   onFull: () => void;
   onQuickStudy: () => void;
   onReadALittle: () => void;
+  onOpenRecall: () => void;
   notice: string;
   cloudAvailable: boolean;
   onUseCloud: () => void;
@@ -150,7 +152,7 @@ export function MobileLibrary({
             {user.displayName || user.email} · {text('账号资料', 'Account library')}
           </p>
         )}
-        <RecallEntry key={user.uid} scope={'library:'+user.uid} files={activeItems}/>
+        <RecallLibraryEntry onOpen={onOpenRecall}/>
         <button
           className="mobile-quick"
           onClick={onReadALittle}

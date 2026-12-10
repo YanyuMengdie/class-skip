@@ -101,7 +101,7 @@ import {
 } from '@/types';
 import { useAppLanguage, localizeUiText } from '@/shared/i18n/appLanguage';
 import { activeLibraryItems, archiveRoots, isArchived } from '@/features/library/archive';
-import { RecallEntry } from '@/features/reader/recall/RecallPractice';
+import { RecallLibraryEntry } from '@/features/reader/recall/RecallPractice';
 import { useLibraryArchive } from './useLibraryArchive';
 import { LibraryArchiveAction } from './LibraryArchiveAction';
 import { LibraryFileActions } from './LibraryFileActions';
@@ -126,6 +126,7 @@ interface DashboardScreenProps {
   onRestoreSession: (session: CloudSession, options?: { initialPage?: number }) => void | Promise<void>;
   onQuickStudy: () => void;
   onReadALittle: () => void;
+  onOpenRecall: () => void;
   quickStudyBusy: boolean;
   quickStudyNotice: string;
   onLibraryFileDeleted?: (fileId: string) => void;
@@ -319,6 +320,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onRestoreSession,
   onQuickStudy,
   onReadALittle,
+  onOpenRecall,
   quickStudyBusy,
   quickStudyNotice,
   onLibraryFileDeleted,
@@ -1603,7 +1605,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       </aside>
 
       <section className="min-w-0">
-        <RecallEntry key={user?.uid} scope={'library:'+ (user?.uid ?? 'guest')} files={activeFiles}/>
+        <RecallLibraryEntry onOpen={onOpenRecall}/>
         <button type="button" onClick={onReadALittle} className="mb-5 flex w-full items-center justify-between gap-4 rounded-xl border border-[#CCD8CB] bg-[#FFFCF4] px-5 py-4 text-left text-[#294C3D]">
           <span><span className="block text-lg">{text('读一会儿', 'Read a little')}</span><span className="mt-1 block text-sm text-[#6C796C]">{text('有一点空闲？翻开就是一篇。', 'A spare moment? Open a story.')}</span></span><BookOpen className="h-5 w-5 shrink-0" />
         </button>

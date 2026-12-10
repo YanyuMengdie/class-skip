@@ -20,4 +20,45 @@
 .recall-actions button:first-child {background:#345942;color:#fffef9}
 .recall-actions button:disabled {opacity:.5}
 .recall-dialog [role=alert] {color:#93392e}
+.recall-entry-library>svg:last-child{margin-left:auto}
+.recall-page{min-height:100dvh;background:#fcfaf4;color:#283b30;font:16px/1.65 system-ui,sans-serif}
+.recall-page>header{display:flex;align-items:center;gap:24px;padding:12px clamp(16px,4vw,56px);background:#fffdf8;border-bottom:1px solid #d9dccf}
+.recall-page>header span{font:500 19px Georgia,"Songti SC",serif}
+.recall-page button{padding:7px 11px;border-radius:6px;color:#365b46;text-align:left}
+.recall-page button:disabled{opacity:.5;cursor:default}
+.recall-page button:focus-visible,.recall-page summary:focus-visible{outline:2px solid #456b51;outline-offset:2px}
+.recall-page>header button,.recall-page aside button,.recall-save-point{display:flex;align-items:center;gap:8px}
+.recall-workspace{display:grid;grid-template-columns:clamp(220px,22vw,320px) minmax(0,1fr);min-height:calc(100dvh - 65px)}
+.recall-workspace aside{padding:clamp(16px,2vw,32px);background:#eff0e6;border-right:1px solid #d9dccf;min-width:0}
+.recall-workspace aside button{width:100%;overflow-wrap:anywhere}
+.recall-workspace aside [aria-current]{background:#fffdf7;box-shadow:inset 3px 0 #476650}
+.recall-workspace nav{margin:16px 0;padding:16px 0;border-block:1px solid #d8dcce}
+.recall-workspace nav h2,.recall-workspace small{font:500 13px/1.5 system-ui,sans-serif;color:#586858}
+.recall-workspace nav h2{margin:0 10px 8px}
+.recall-workspace nav button{align-items:baseline;margin:3px 0;line-height:1.45}
+.recall-workspace nav small{display:block;margin-top:3px}
+.recall-workspace main{width:100%;max-width:1020px;margin:0 auto;padding:clamp(22px,5vw,72px)}
+.recall-workspace h1{font:500 clamp(30px,4vw,48px)/1.2 Georgia,"Songti SC",serif;margin:0 0 28px}
+.recall-workspace .recall-content{padding:0}
+.recall-workspace .recall-content h2{font-size:clamp(21px,2.3vw,30px);margin:8px 0 20px}
+.recall-workspace textarea{min-height:150px;padding:14px;resize:vertical}
+.recall-workspace .recall-actions button:first-child{color:#fffef9}
+.recall-workspace .recall-file input{accent-color:#345942}
+.recall-workspace .recall-finding,.recall-queue-row{padding:16px 0;border-bottom:1px solid #d9dccf}
+.recall-workspace summary{cursor:pointer;color:#395b43}
+.recall-workspace .recall-save-point{margin-top:8px;border:1px solid #c6d2c2}
+.recall-workspace .recall-save-point[aria-pressed=true]{background:#e6ede2}
+.recall-workspace [role=alert]{color:#93392e}
+@media(max-width:680px){
+  .recall-workspace{display:flex;flex-direction:column}
+  .recall-workspace aside{border:0;border-bottom:1px solid #d9dccf;display:flex;flex-wrap:wrap;align-items:center;padding:8px 16px;gap:6px}
+  .recall-workspace aside>button{width:auto}
+  .recall-workspace nav{order:1;width:100%;margin:0;padding:6px 0 0;border-bottom:0;display:flex;overflow-x:auto;align-items:stretch}
+  .recall-workspace nav h2{position:absolute;clip-path:inset(50%)}
+  .recall-workspace nav button{flex:0 0 145px;display:block;font-size:14px}
+  .recall-workspace nav button>span:last-child{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .recall-workspace nav small{overflow:hidden;text-overflow:ellipsis}
+  .recall-workspace main{padding:22px 18px}
+  .recall-page button{min-height:44px}
+}
 @media(pointer:coarse){.recall-dialog button,.recall-entry-inline,.recall-file{min-height:44px}.recall-content textarea{font-size:16px}}
