@@ -39,6 +39,7 @@ export async function requestReadingModel(gatewayKey: string, raw: unknown,
       body: JSON.stringify({
         model,
         messages: [{ role: 'system', content: instructions }, ...messages],
+        ...(format && model !== 'anthropic/claude-sonnet-4.6' ? { response_format: { type: 'json_object' } } : {}),
         max_tokens: request.maxOutputTokens,
       }),
     });

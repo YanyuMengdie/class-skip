@@ -24,6 +24,7 @@ describe('reading model selection', () => {
     expect(sent.model).toBe(model);
     expect(sent.messages.slice(1).map((m: { content: string }) => m.content)).toEqual(['Source page 3', 'Earlier Gemini explanation', 'Explain it again']);
     expect(sent.messages[0].content).toContain('messageMarkdown');
+    if (!model.startsWith('anthropic/')) expect(sent.response_format).toEqual({ type: 'json_object' });
     expect(JSON.parse(reply.text).messageMarkdown).toBe('answer');
   });
 
