@@ -1,0 +1,23 @@
+.recall-entry-inline,.recall-entry-library {display:flex;align-items:center;gap:9px;color:#345942;font:inherit;text-align:left}
+.recall-entry-inline {margin:14px 0 4px;padding:6px 10px;background:#eef2e9;border:1px solid #d3ddce;border-radius:6px;font-size:13px}
+.recall-entry-library {width:100%;margin-bottom:15px;padding:15px 18px;border:1px solid #cbd6c8;border-radius:10px;background:#f3f5ed}
+.recall-entry-library small {display:block;color:#657267;font-size:13px}
+.recall-dialog {box-sizing:border-box;width:min(570px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;margin:auto;overflow:auto;overscroll-behavior:contain;border:1px solid #c8d3c5;border-radius:12px;background:#fffdf7;color:#283b30;box-shadow:0 12px 50px #263c2c30;font:15px/1.65 system-ui,sans-serif}
+.recall-dialog::backdrop {background:#eeeee8}
+.recall-dialog header {position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#fffdf7;border-bottom:1px solid #daddd0;z-index:1}
+.recall-dialog header strong {display:flex;align-items:center;gap:8px}
+.recall-content {padding:18px clamp(16px,4vw,30px) 24px;overflow-wrap:anywhere}
+.recall-content h2 {margin:4px 0 14px;font:500 22px/1.5 Georgia,"Songti SC",serif}
+.recall-content h3,.recall-content strong {font-weight:650}
+.recall-content p,.recall-content blockquote {margin:8px 0;white-space:pre-wrap}
+.recall-content blockquote {border-left:2px solid #a79563;padding:2px 11px;color:#4f5c50}
+.recall-content textarea {display:block;width:100%;min-height:105px;border:1px solid #bfcaba;padding:10px;margin-top:8px;border-radius:6px;background:#fffefa;color:#25372e;font:inherit}
+.recall-file,.recall-summary,.recall-finding {display:block;padding:10px 0;border-bottom:1px solid #dddfd3}
+.recall-file {display:flex;align-items:center;gap:10px}
+.recall-dialog summary,.recall-file {cursor:pointer}
+.recall-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}
+.recall-dialog button {color:#335540;border-radius:5px;padding:6px 8px}
+.recall-actions button:first-child {background:#345942;color:#fffef9}
+.recall-actions button:disabled {opacity:.5}
+.recall-dialog [role=alert] {color:#93392e}
+@media(pointer:coarse){.recall-dialog button,.recall-entry-inline,.recall-file{min-height:44px}.recall-content textarea{font-size:16px}}

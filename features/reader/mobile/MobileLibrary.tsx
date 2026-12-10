@@ -1,4 +1,5 @@
 import { watchLibraryMetadata } from '@/services/libraryArchiveService';
+import { RecallEntry } from '@/features/reader/recall/RecallPractice';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Archive, Check, ArrowLeft, ArrowRight, BookOpen, FileText, Folder, Loader2, RefreshCw } from 'lucide-react';
 import type { CloudSession } from '@/types';
@@ -149,6 +150,7 @@ export function MobileLibrary({
             {user.displayName || user.email} · {text('账号资料', 'Account library')}
           </p>
         )}
+        <RecallEntry key={user.uid} scope={'library:'+user.uid} files={activeItems}/>
         <button
           className="mobile-quick"
           onClick={onReadALittle}

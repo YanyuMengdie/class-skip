@@ -4261,6 +4261,7 @@ const App: React.FC = () => {
       <div className="flex-1 min-h-0">
         <fieldset disabled={remoteReadingBusy || refreshingReading || recoveryBusy} className="h-full min-w-0 border-0 m-0 p-0">
         {!(quickStudyBusy && isOpeningStudyFile) && <SkimPanel
+          lectureName={fileName}
           mobile={isMobileReader}
           pdfPanelPercent={readingPdfPercent}
           onPdfPanelPercentChange={isMobileReader ? undefined : setReadingPdfPercent}

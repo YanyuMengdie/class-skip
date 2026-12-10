@@ -8,6 +8,8 @@ import { isReadingStateFailure, readingStateFailure } from '@/services/readingSy
 import { useRecordLabels } from './useRecordLabels';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
 import { ReadingMessage } from './ReadingMessage';
+import { RecallEntry } from '@/features/reader/recall/RecallPractice';
+import { messageExcerptPages } from '@/features/reader/understanding/messageTopics';
 import { ReadingConversationRail } from './ReadingConversationRail';
 import { PassageDialog, PassageMarkers, explainPassage, passageSelection } from './PassageNotes';
 import type { PassageNote } from '@/types';
@@ -62,6 +64,7 @@ import type { UnderstandingSession } from '@/features/reader/understanding/readi
 import { prepareMessageUnderstanding } from '@/features/reader/understanding/understandingScope';
 
 interface SkimPanelProps {
+  lectureName?: string;
   mobile?: boolean;
   pdfPanelPercent?: number;
   onPdfPanelPercentChange?: (percent: number) => void;
@@ -885,6 +888,7 @@ class TakeawaysDraftMarkdownPreview extends Component<
 }
 
 export const SkimPanel: React.FC<SkimPanelProps> = ({
+  lectureName,
   mobile = false,
   pdfPanelPercent = 40,
   onPdfPanelPercentChange,
@@ -3800,6 +3804,15 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                   <p className="mb-0 mt-2 text-[11px] font-medium text-rose-600">{variantErrors[messageId]}</p>
                                 )}
                               </div>
+                            )}
+                            {stage === 'reading' && msg.role === 'model' && !msg.isQuiz && !msg.skimKnowledgeExtraction && !msg.skimKnowledgeExtractionFeedback && displayedText.trim() && (
+                              <RecallEntry scope={JSON.stringify([understandingScope,messageId,explanationState?.activeVariantKey])} model={readingModel}
+                                section={()=>{
+                                  const bounds=resolveSkimExplanationPageBounds(configuredRangeStart,configuredRangeEnd,studyStyle==='records'?activeRecordCard:null);
+                                  const pages=pdfPageTexts.map((text,i)=>({page:i+1,text})).filter(p=>p.page>=bounds.pageStart && p.page<=bounds.pageEnd);
+                                  const refs=activeExplanationVariant?.pageRefs?.length ? activeExplanationVariant.pageRefs : messageExcerptPages(displayedText,pages.map(p=>p.page));
+                                  return {title:lectureName||localizeText('当前讲义','Current lecture',language),focus:displayedText,pages:refs.length?pages.filter(p=>refs.includes(p.page)):pages};
+                                }}/>
                             )}
                             {!mobile && stage === 'reading' && msg.role === 'model' && !msg.isQuiz && !msg.skimKnowledgeExtraction && !msg.skimKnowledgeExtractionFeedback && displayedText.trim().length > 30 && (
                               <div className="reader-understanding-entry">

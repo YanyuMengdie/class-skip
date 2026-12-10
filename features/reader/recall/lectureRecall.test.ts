@@ -1,0 +1,38 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { generateReadingContent } from '@/services/readingAstraClient';
+import { assessRecall, planQuestions, validateFeedback, type RecallFeedback } from './lectureRecall';
+vi.mock('@/services/readingAstraClient',()=>({generateReadingContent:vi.fn()}));
+const generate=vi.mocked(generateReadingContent);
+const pages=[{page:12,text:'With conflicting cues, correct responses took longer.'},{page:15,text:'A separate topic.'}];
+const question={prompt:'What changed?',hint:'Think about timing.',lecture:'Attention',pages:[pages[0]]};
+const answer='They were slower even when correct.';
+const feedback: RecallFeedback={findings:[{kind:'correct',learnerQuote:'were slower',explanation:'You remembered the direction.',sourceQuote:'correct responses took longer',page:12}],followUp:''};
+const options={model:'deepseek/deepseek-v3.1',language:'en',signal:new AbortController().signal} as const;
+beforeEach(()=>generate.mockReset());
+describe('source-grounded lecture recall',()=>{
+  it('keeps original page numbers and the actual page text when planning',async()=>{
+    generate.mockResolvedValue({text:JSON.stringify({questions:[{...question,evidence:[{page:12,sourceQuote:'correct responses took longer'}]}]})});
+    expect(await planQuestions('Attention',pages,'the selected section',options)).toEqual([question]);
+    expect(generate.mock.calls[0][1].readingModel).toBe(options.model);
+  });
+  it('rejects a planner quote copied from a different page',async()=>{
+    generate.mockResolvedValue({text:JSON.stringify({questions:[{...question,evidence:[{page:15,sourceQuote:'correct responses took longer'}]}]})});
+    await expect(planQuestions('Attention',pages,'',options)).rejects.toThrow(/verified/);
+  });
+  it('grades freely written text against the actual lecture with the selected model',async()=>{
+    generate.mockResolvedValue({text:JSON.stringify(feedback)});
+    expect(await assessRecall(question,answer,options)).toEqual(feedback);
+    const [request,route]=generate.mock.calls[0];
+    expect(JSON.parse(String(request.contents))).toEqual({question:question.prompt,lecture:question.lecture,pages:question.pages,answer});
+    expect(route).toMatchObject({readingModel:options.model,outputLanguage:'en'});
+  });
+  it('never attributes a fabricated statement or source quote to the student or lecturer',()=>{
+    for(const fields of [{learnerQuote:'scores fell'},{sourceQuote:'slower accuracy'},{page:15},{kind:'missing'}]){
+      expect(()=>validateFeedback({...feedback,findings:[{...feedback.findings[0],...fields} as typeof feedback.findings[number]]},question,answer,true)).toThrow();
+    }
+  });
+  it('allows a missing idea without inventing a learner quotation',()=>{
+    const missing={...feedback,findings:[{...feedback.findings[0],kind:'missing' as const,learnerQuote:''}]};
+    expect(validateFeedback(missing,question,'',true)).toBe(missing);
+  });
+});
