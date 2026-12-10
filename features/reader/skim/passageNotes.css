@@ -1,0 +1,26 @@
+.passage-anchor { position: relative; }
+::highlight(reader-passage-annotation) { background: #efe5c766; text-decoration: underline dotted #9b8047; }
+.passage-markers { position: absolute; inset: 0; pointer-events: none; }
+.passage-markers button { position: absolute; right: 100%; pointer-events: auto; padding: 2px; font: 600 11px/17px Georgia, serif; color: #795e2b; border-left: 2px solid #b99858; background: #fff9e9; white-space: nowrap; }
+.passage-dialog { position: fixed; z-index: 160; width: min(400px, calc(100vw - 16px)); max-height: min(430px, calc(100dvh - 16px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #cdd3c7; border-radius: 12px; background: #fffdf7; color: #283a30; box-shadow: 0 8px 36px #253a2933; font: 14px/1.6 system-ui, sans-serif; }
+.passage-dialog header, .passage-dialog header strong, .passage-dialog header button, .passage-dialog form { display: flex; align-items: center; gap: 6px; }
+.passage-dialog header { justify-content: space-between; padding: 10px 16px; color: #355a46; }
+.passage-dialog blockquote { margin: 0 16px 8px; padding: 0 10px; border-left: 2px solid #b99858; color: #636b60; font-size: 13px; max-height: 64px; overflow: auto; flex-shrink: 0; white-space: pre-wrap; }
+.passage-log { padding: 12px 16px 2px; overflow: auto; overscroll-behavior: contain; border-top: 1px solid #dddcd1; overflow-wrap: anywhere; }
+.passage-log > div { margin-bottom: 10px; }
+.passage-log .passage-user { width: fit-content; max-width: 90%; margin-left: auto; background: #eaf0e4; padding: 5px 10px; border-radius: 8px; white-space: pre-wrap; }
+.passage-log .passage-model p + p { margin-top: .6em; }
+.passage-log ol, .passage-log ul { padding-left: 1.4em; list-style: revert; }
+.passage-log button, .passage-suggestions button { color: #355a46; border: 1px solid #d5d9cc; border-radius: 12px; padding: 3px 9px; font-size: 12px; }
+.passage-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 14px; }
+.passage-dialog form { margin: 8px 14px 14px; border: 1px solid #cdd3c7; border-radius: 8px; padding: 4px; }
+.passage-dialog input { min-width: 0; flex: 1; background: transparent; padding: 4px; }
+.passage-dialog form button, .passage-explain { background: #355a46; color: white; border-radius: 6px; padding: 7px 10px; }
+.passage-dialog button:disabled { opacity: .5; }
+.passage-toolbar { position: fixed; z-index: 150; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; white-space: nowrap; background: #fffdf7; border: 1px solid #cdd3c7; border-radius: 8px; padding: 3px; font-size: 13px; box-shadow: 0 2px 12px #253a2922; }
+.passage-toolbar button { padding: 6px 9px; }
+@media(max-width: 600px) {
+  .passage-dialog { left: 8px !important; top: auto !important; bottom: max(8px, env(safe-area-inset-bottom)); }
+  .passage-dialog input { font-size: 16px; }
+  .passage-markers button { right: calc(100% - 4px); }
+}

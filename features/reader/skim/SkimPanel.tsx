@@ -9,6 +9,8 @@ import { useRecordLabels } from './useRecordLabels';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
 import { ReadingMessage } from './ReadingMessage';
 import { ReadingConversationRail } from './ReadingConversationRail';
+import { PassageDialog, PassageMarkers, explainPassage, passageSelection } from './PassageNotes';
+import type { PassageNote } from '@/types';
 import { ReadingWaitingCat } from './ReadingWaitingCat';
 import { parseReadingResponse, type ReadingMedia } from './readingAids';
 import { useStudyDraft } from '@/features/studySupport/useStudyDraft';
@@ -1570,6 +1572,67 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const [selectionRect, setSelectionRect] = useState<{top: number, left: number} | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const selectionTimerRef = useRef<number | null>(null);
+  const [passage, setPassage] = useState<ReturnType<typeof passageSelection>>(null);
+  const [openNote, setOpenNote] = useState<{scope: string; messageId: string; id: string; point: { x: number; y: number }} | null>(null);
+  const requests = useRef(new globalThis.Map<string, AbortController>());
+  const [noteStatus, setNoteStatus] = useState<Record<string, string>>({});
+  const english = language === 'en';
+  const noteMessage = openNote?.scope === understandingScope
+    ? messages.find((m, i) => getStableMessageId(m, i) === openNote.messageId) : undefined;
+  const noteIndex = noteMessage?.passageNotes?.findIndex(n => n.id === openNote?.id) ?? -1;
+  const activeNote = noteMessage?.passageNotes?.[noteIndex];
+  useEffect(() => {
+    const running = requests.current;
+    setOpenNote(null);
+    setSelectionRect(null);
+    setPassage(null);
+    setNoteStatus({});
+    return () => { running.forEach(controller => controller.abort()); running.clear(); };
+  }, [understandingScope]);
+
+  function updateNotes(messageId: string, fn: (previous: PassageNote[]) => PassageNote[]) {
+    setMessages(previous => previous.map((m, i) => getStableMessageId(m, i) === messageId
+      ? { ...m, passageNotes: fn(m.passageNotes ?? []) } : m));
+  }
+  async function answerNote(messageId: string, note: PassageNote, context: string) {
+    if (requests.current.has(note.id)) return;
+    const controller = new AbortController();
+    requests.current.set(note.id, controller);
+    setNoteStatus(s => ({ ...s, [note.id]: '' }));
+    try {
+      const answer = await explainPassage(note, context, readingModel, controller.signal);
+      if (!controller.signal.aborted) {
+        updateNotes(messageId, list => list.map(n => n.id === note.id && n.turns.length === note.turns.length
+          ? { ...n, turns: [...n.turns, { role: 'model', text: answer }] } : n));
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setNoteStatus(s => ({ ...s, [note.id]: readingFailureMessage(error,
+        english ? 'The explanation could not be loaded. Try again.' : '这次讲解未完成，可以重试。') }));
+    } finally {
+      if (requests.current.get(note.id) === controller) {
+        requests.current.delete(note.id);
+        setNoteStatus(s => ({ ...s }));
+      }
+    }
+  }
+  function explainSelected() {
+    if (!passage || !selectionRect) return;
+    const msg = messages.find((m,i) => getStableMessageId(m,i) === passage.messageId);
+    if (!msg) return;
+    const {messageId, ...anchor} = passage;
+    let note = msg.passageNotes?.find(n => n.variant === anchor.variant && n.start === anchor.start && n.quote === anchor.quote);
+    if (!note) {
+      const fresh: PassageNote = { ...anchor, id: createSkimMessageId(), turns: [
+        { role: 'user', text: english ? 'Explain this passage in plain language.' : '用白话讲清楚这段。' },
+      ] };
+      note = fresh;
+      updateNotes(messageId, list => [...list, fresh]);
+      void answerNote(messageId, fresh, getDisplayedSkimMessageText(msg));
+    }
+    setOpenNote({scope: understandingScope, messageId, id: note.id, point: {x: selectionRect.left, y: selectionRect.top}});
+    setSelectionRect(null);
+    window.getSelection()?.removeAllRanges();
+  }
 
   useEffect(() => {
     if (studyMap && localPrereqs.length === 0) {
@@ -1683,15 +1746,16 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           return;
         }
 
-        if (containerRef.current && containerRef.current.contains(selection.anchorNode)) {
+        if (containerRef.current && containerRef.current.contains(selection.anchorNode) && containerRef.current.contains(selection.focusNode)) {
           const range = selection.getRangeAt(0);
           const rect = range.getBoundingClientRect();
           
           if (rect.width > 0) {
               setSelectedText(selection.toString().trim());
+              setPassage(passageSelection(range));
               setSelectionRect({
-                  top: rect.top - 45,
-                  left: rect.left + (rect.width / 2)
+                  top: Math.max(4, rect.top - 45),
+                  left: Math.max(105, Math.min(window.innerWidth - 105, rect.left + rect.width / 2))
               });
           }
         } else {
@@ -1701,19 +1765,19 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       }, 150);
     };
 
-    document.addEventListener('mouseup', handleSelectionChange);
+    document.addEventListener('selectionchange', handleSelectionChange);
     
     const onScroll = () => {
-        if(selectionRect) setSelectionRect(null);
+        setSelectionRect(null);
     };
     window.addEventListener('scroll', onScroll, true);
 
     return () => {
-      document.removeEventListener('mouseup', handleSelectionChange);
+      document.removeEventListener('selectionchange', handleSelectionChange);
       window.removeEventListener('scroll', onScroll, true);
       if (selectionTimerRef.current) window.clearTimeout(selectionTimerRef.current);
     };
-  }, [selectionRect]);
+  }, []);
 
   const takeawaysDraftText =
     activeTakeawaysDraftId != null ? takeawaysDrafts[activeTakeawaysDraftId] ?? '' : '';
@@ -2843,21 +2907,15 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       {mobileImmersive && mobileTools?.target && createPortal(mobileReadingTools, mobileTools.target)}
       <div style={{ display: 'contents' }} inert={Boolean(activeUnderstanding)} aria-hidden={activeUnderstanding ? true : undefined}>
       {/* Selection Popover */}
-      {!mobile && selectionRect && (
-        <div 
-            className="fixed z-[100] transform -translate-x-1/2 animate-in fade-in zoom-in-95 duration-150 flex items-center space-x-2"
+      {selectionRect && !activeNote && (passage || !mobile) && createPortal(
+        <div className="passage-toolbar" onMouseDown={e => e.preventDefault()}
             style={{ top: selectionRect.top, left: selectionRect.left }}
         >
+            {passage && <button type="button" className="passage-explain" onClick={explainSelected}>{english ? 'Explain passage' : '用白话讲这段'}</button>}
+            {onNotebookAdd &&
             <button
-                onMouseDown={handleAddToNotebook}
-                className="flex items-center space-x-1 bg-indigo-600 text-white px-3 py-1.5 rounded-full shadow-2xl ring-4 ring-white/50 hover:bg-indigo-700 hover:scale-105 transition-all cursor-pointer"
-                title="保存到领读笔记"
-            >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span className="text-xs font-bold whitespace-nowrap ml-1">记领读笔记</span>
-            </button>
-            <div className="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[8px] border-t-indigo-600 absolute left-1/2 -translate-x-1/2 -bottom-2 pointer-events-none"></div>
-        </div>
+                type="button" onClick={handleAddToNotebook}>{english ? 'Save to notebook' : '记领读笔记'}</button>}
+        </div>, document.body
       )}
 
       {/* Preparation keeps its own flow; formal reading has one compact context bar below. */}
@@ -3625,7 +3683,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                 ))}
                               </div>
                             )}
-                            <div className="reader-message-body" data-preserve-language="true">
+                            <div className="passage-anchor">
+                            <div className="reader-message-body" data-preserve-language="true"
+                              data-passage-variant={msg.role === 'model' && stage === 'reading' ? explanationState?.activeVariantKey ?? 'original' : undefined}>
                               {msg.role === 'model' && displayedMedia ? <ReadingMessage
                                 preserveStoredContent
                                 text={normalizeGeneratedLineBreaks(displayedText)} media={displayedMedia}
@@ -3638,6 +3698,13 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                               >
                                   {normalizeGeneratedLineBreaks(displayedText)}
                               </ReactMarkdown>}
+                            </div>
+                            {!!msg.passageNotes?.length && <PassageMarkers notes={msg.passageNotes} variant={explanationState?.activeVariantKey ?? 'original'} english={english}
+                              onOpen={(id, button) => {
+                                const rect = button.getBoundingClientRect();
+                                setSelectionRect(null);
+                                setOpenNote({scope: understandingScope, messageId, id, point:{x:rect.right, y:rect.top}});
+                              }}/>}
                             </div>
                             {explanationState && activeExplanationVariant && deferredItems.length > 0 && (
                               <details className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
@@ -4181,6 +4248,20 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         </div>
       )}
       </div>
+      {activeNote && openNote && noteMessage && <PassageDialog key={activeNote.id} note={activeNote} number={noteIndex+1}
+        point={openNote.point} english={english} busy={requests.current.has(activeNote.id)} error={noteStatus[activeNote.id]}
+        onClose={() => {
+          setOpenNote(null);
+          const marker = Array.from(containerRef.current?.querySelectorAll<HTMLButtonElement>('[data-passage-id]') ?? [])
+            .find(button => button.dataset.passageId === activeNote.id);
+          marker?.focus({preventScroll:true});
+        }}
+        onSend={question => {
+          if (requests.current.has(activeNote.id)) return;
+          const updated: PassageNote = question ? { ...activeNote, turns: [...activeNote.turns, { role:'user', text:question }] } : activeNote;
+          if (question) updateNotes(openNote.messageId, list => list.map(n => n.id === updated.id ? updated : n));
+          void answerNote(openNote.messageId, updated, getDisplayedSkimMessageText(noteMessage));
+        }}/>}
       {activeUnderstanding && understandingSelection && (
         <UnderstandingPanel
           key={`${understandingScope}:${activeUnderstanding.id}`}

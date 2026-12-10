@@ -107,6 +107,14 @@ export interface SkimModuleTakeaway {
   sourceIds: string[];
 }
 
+export interface PassageNote {
+  id: string;
+  variant: string;
+  start: number;
+  quote: string;
+  turns: { role: 'user' | 'model'; text: string }[];
+}
+
 export interface ChatMessage {
   readingModel?: import('./shared/readingModels').ReadingModel;
   /** 新消息使用稳定 id；旧持久化消息缺省时由界面用 timestamp/index 兼容。 */
@@ -134,6 +142,7 @@ export interface ChatMessage {
   readingMedia?: ReadingMedia;
   /** 绑定当前讲解的可选理解对话；独立于主线消息、目录和学习进度。 */
   skimUnderstanding?: UnderstandingSession;
+  passageNotes?: PassageNote[];
   /** 普通领读“看要点”触发的一次性提取题；仅用于避免把题面再次当成学习内容。 */
   skimKnowledgeExtraction?: boolean;
   /** 用户回答临时提取题后的即时核对；不应被再次整理成学习要点。 */
