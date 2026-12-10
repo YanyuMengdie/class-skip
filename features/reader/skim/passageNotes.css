@@ -4,6 +4,11 @@
 .passage-markers button { position: absolute; right: 100%; pointer-events: auto; padding: 2px; font: 600 11px/17px Georgia, serif; color: #795e2b; border-left: 2px solid #b99858; background: #fff9e9; white-space: nowrap; }
 .passage-dialog { position: fixed; z-index: 160; width: min(400px, calc(100vw - 16px)); max-height: min(430px, calc(100dvh - 16px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #cdd3c7; border-radius: 12px; background: #fffdf7; color: #283a30; box-shadow: 0 8px 36px #253a2933; font: 14px/1.6 system-ui, sans-serif; }
 .passage-dialog header, .passage-dialog header strong, .passage-dialog header button, .passage-dialog form { display: flex; align-items: center; gap: 6px; }
+.passage-dialog { box-sizing: border-box; max-width: calc(100% - 16px); }
+.passage-dialog .passage-log { flex: 1 1 auto; min-height: 0; }
+.passage-dialog .passage-resize { position: absolute; bottom: 0; right: 0; width: 26px; height: 26px; display: grid; place-items: center; background: transparent; border: 0; padding: 0; color: #708373; cursor: nwse-resize; touch-action: none; }
+.passage-resize::after { content: ''; width: 12px; height: 12px; background: linear-gradient(135deg, transparent 45%, currentColor 45% 54%, transparent 54% 68%, currentColor 68% 78%, transparent 78%); }
+.passage-resize:focus-visible { outline-offset: -3px; }
 .passage-dialog header { justify-content: space-between; padding: 0 16px 0 0; color: #355a46; }
 .passage-dialog header strong { flex: 1; padding: 10px 0 10px 16px; cursor: grab; user-select: none; touch-action: none; }
 .passage-dialog header strong:active { cursor: grabbing; }
@@ -15,7 +20,7 @@
 .passage-log ol, .passage-log ul { padding-left: 1.4em; list-style: revert; }
 .passage-log button, .passage-suggestions button { color: #355a46; border: 1px solid #d5d9cc; border-radius: 12px; padding: 3px 9px; font-size: 12px; }
 .passage-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 14px; }
-.passage-dialog form { margin: 8px 14px 14px; border: 1px solid #cdd3c7; border-radius: 8px; padding: 4px; }
+.passage-dialog form { margin: 8px 28px 14px 14px; border: 1px solid #cdd3c7; border-radius: 8px; padding: 4px; }
 .passage-dialog input { min-width: 0; flex: 1; background: transparent; padding: 4px; }
 .passage-dialog form button, .passage-explain { background: #355a46; color: white; border-radius: 6px; padding: 7px 10px; }
 .passage-dialog button:disabled { opacity: .5; }

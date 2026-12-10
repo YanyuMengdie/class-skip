@@ -112,8 +112,9 @@ export function PassageDialog({ note, number, point, english, busy, error, onClo
   const [draft, setDraft] = useState('');
   const fold = useRef<HTMLButtonElement>(null), log = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLElement>(null);
-  const drag = useRef<{ id: number; offsetX: number; offsetY: number } | null>(null);
+  const gesture = useRef<{ kind: 'move' | 'resize'; id: number; rect: DOMRect; x: number; y: number } | null>(null);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number }>();
   const [limits, setLimits] = useState({ x: 8, y: 8 });
   useLayoutEffect(() => {
     const panel = dialog.current!;
@@ -134,22 +135,33 @@ export function PassageDialog({ note, number, point, english, busy, error, onClo
   useLayoutEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [note.turns, busy, error]);
   const pending = note.turns.at(-1)?.role === 'user' || !note.turns.length;
   const send = (q: string) => { if (q.trim() && !pending && !busy) { onSend(q.trim()); setDraft(''); } };
+  function beginGesture(e: React.PointerEvent, kind: 'move' | 'resize') {
+    if (!e.isPrimary || e.button !== 0 || gesture.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesture.current = { kind, id: e.pointerId, rect: dialog.current!.getBoundingClientRect(), x: e.clientX, y: e.clientY };
+  }
+  function resizeFrom(rect: DOMRect, dx: number, dy: number) {
+    setPosition({ x: rect.left, y: rect.top });
+    setSize({
+      width: Math.min(document.documentElement.clientWidth - rect.left - 8, Math.max(280, rect.width + dx)),
+      height: Math.min(window.innerHeight - rect.top - 8, Math.max(Math.min(250, rect.height), rect.height + dy)),
+    });
+  }
+  const resizeHint = english ? 'Resize window (drag or use arrow keys)' : '调整窗口大小（拖动或使用方向键）';
   return createPortal(<section ref={dialog} className="passage-dialog" data-moved={position ? true : undefined} role="dialog" aria-label={english ? 'Passage explanation' : '选段讲解'}
-    style={{ left: Math.max(8, Math.min(position?.x ?? point.x, limits.x)),
+    style={{ ...size, maxHeight: size ? 'calc(100dvh - 16px)' : undefined, left: Math.max(8, Math.min(position?.x ?? point.x, limits.x)),
       top: Math.max(8, Math.min(position?.y ?? point.y+12, limits.y)) }}
+    onPointerMove={e => {
+      const active = gesture.current;
+      if (!active || active.id !== e.pointerId) return;
+      const dx = e.clientX - active.x, dy = e.clientY - active.y;
+      if (active.kind === 'resize') resizeFrom(active.rect, dx, dy);
+      else setPosition({ x: active.rect.left + dx, y: active.rect.top + dy });
+    }}
+    onLostPointerCapture={e => { if (gesture.current?.id === e.pointerId) gesture.current = null; }}
     onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
     <header><strong title={english ? 'Drag to move' : '拖动标题栏移动窗口'}
-      onPointerDown={e => {
-        if (!e.isPrimary || e.button !== 0 || drag.current) return;
-        const rect = dialog.current!.getBoundingClientRect();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { id: e.pointerId, offsetX: e.clientX - rect.left, offsetY: e.clientY - rect.top };
-      }}
-      onPointerMove={e => {
-        const active = drag.current;
-        if (active?.id === e.pointerId) setPosition({ x: e.clientX - active.offsetX, y: e.clientY - active.offsetY });
-      }}
-      onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null; }}>
+      onPointerDown={e => beginGesture(e, 'move')}>
       <BookOpen size={16}/> {english ? 'Note' : '注'} {number} · {english ? 'Plain explanation' : '白话讲解'}</strong>
       <button type="button" ref={fold} onClick={onClose}>{english ? 'Collapse' : '收起'} <ChevronDown size={15}/></button></header>
     <blockquote data-preserve-language="true">{note.quote}</blockquote>
@@ -166,5 +178,14 @@ export function PassageDialog({ note, number, point, english, busy, error, onClo
       <input aria-label={english ? 'Follow up on this passage' : '就这段继续问'} placeholder={english ? 'Ask about this passage…' : '就这段继续问…'} value={draft} onChange={e => setDraft(e.target.value)}/>
       <button type="submit" aria-label={english ? 'Send' : '发送'} disabled={!draft.trim() || busy || pending}><Send size={16}/></button>
     </form>
+    <button className="passage-resize" type="button" aria-label={resizeHint} title={resizeHint}
+      onPointerDown={e => beginGesture(e, 'resize')}
+      onKeyDown={e => {
+        const steps: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
+        const step = steps[e.key];
+        if (!step) return;
+        e.preventDefault(); e.stopPropagation();
+        resizeFrom(dialog.current!.getBoundingClientRect(), ...step);
+      }} />
   </section>, document.body);
 }
