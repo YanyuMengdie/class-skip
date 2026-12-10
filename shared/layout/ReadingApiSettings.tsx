@@ -1,5 +1,5 @@
 import React, { useState, useSyncExternalStore } from 'react';
-import { connectReadingApi, disconnectReadingApi, hasReadingConnection, readingCatalog, subscribeReadingConnection } from '@/services/readingConnection';
+import { connectReadingApi, forgetReadingConnection, hasReadingConnection, isReadingApiRemembered, readingCatalog, rememberReadingConnection, subscribeReadingConnection } from '@/services/readingConnection';
 import { type ReadingConnectionId } from '@/shared/readingModels';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
 
@@ -13,6 +13,7 @@ export function ReadingApiSettings() {
   const [provider, setProvider] = useState<ReadingConnectionId>('deepseek');
   const name = providers[provider];
   const [key, setKey] = useState('');
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function connect(event: React.FormEvent) {
@@ -21,14 +22,27 @@ export function ReadingApiSettings() {
     setBusy(true);
     setError('');
     try {
-      await connectReadingApi(provider, key.trim());
+      await connectReadingApi(provider, key.trim(), remember);
       setKey('');
     } catch (e) {
-      setError(e instanceof Error && e.message === 'unauthorized'
+      if (hasReadingConnection(provider)) setKey('');
+      setError(e instanceof Error && e.message === 'storage'
+        ? text('已在当前标签页接入，但浏览器未能保存密钥。请检查网站存储权限后重试。', 'Connected for this tab. Check site storage permissions to save the key.')
+        : e instanceof Error && e.message === 'unauthorized'
         ? text(name + ' 未接受这枚密钥，请确认厂商、地区和权限。', name + ' rejected this key. Check the provider, region and permissions.')
         : e instanceof Error && e.message === 'no_models'
         ? text('这枚密钥的目录里没有可用于领读的模型。', 'This key has no compatible reading models.')
         : text('暂时无法验证连接或读取模型目录，请重试。', 'Could not verify the connection or load models. Try again.'));
+    } finally { setBusy(false); }
+  }
+  async function updateSavedKey(action: 'remember' | 'forget') {
+    setBusy(true);
+    setError('');
+    try {
+      if (action === 'remember') await rememberReadingConnection(provider);
+      else await forgetReadingConnection(provider);
+    } catch {
+      setError(text('浏览器未能更新已保存的密钥，请检查网站存储权限后重试。', 'Could not update the saved key. Check site storage permissions and retry.'));
     } finally { setBusy(false); }
   }
   return <section className="rounded-xl border border-stone-200 bg-white p-4 space-y-3">
@@ -44,7 +58,14 @@ export function ReadingApiSettings() {
     </label>
     {hasReadingConnection(provider) ? <>
       <p role="status" className="text-sm">{text('已接入 ' + name + '。在领读的「本轮模型」里选择型号。', 'Connected to ' + name + '. Choose a model in the reader.')}</p>
-      <button type="button" onClick={() => disconnectReadingApi(provider)} className="rounded-md border px-3 py-2 text-sm">{text('断开此连接', 'Disconnect this provider')}</button>
+      <p className="text-xs text-stone-500">{isReadingApiRemembered(provider)
+        ? text('已记住密钥。下次用这个浏览器打开时，可直接选择模型。', 'Key saved. Your models will be available next time you open this browser.')
+        : text('当前连接仅在此标签页有效。', 'This connection lasts for this tab.')}</p>
+      <div className="flex gap-2">
+        {!isReadingApiRemembered(provider) && <button type="button" disabled={busy} onClick={() => void updateSavedKey('remember')} className="rounded-md border px-3 py-2 text-sm">{text('在此设备记住密钥', 'Remember key on this device')}</button>}
+        <button type="button" disabled={busy} onClick={() => void updateSavedKey('forget')} className="rounded-md border px-3 py-2 text-sm">{isReadingApiRemembered(provider)
+          ? text('忘记密钥并断开', 'Forget key and disconnect') : text('断开此连接', 'Disconnect this provider')}</button>
+      </div>
     </> : <>
       <p className="text-sm">{text('填写 ' + name + ' 的 API Key。验证时只读取模型目录，领读时由该账户结算。', 'Enter your ' + name + ' API key. Connecting checks access to the model catalog. Reading usage is billed to that account.')}</p>
       <form className="flex flex-wrap items-center gap-2" onSubmit={connect}>
@@ -54,10 +75,13 @@ export function ReadingApiSettings() {
         <button disabled={busy || !key.trim()} className="rounded-md bg-emerald-900 px-3 py-2 text-sm text-white disabled:opacity-50">
           {busy ? text('验证中…', 'Verifying…') : text('验证并接入', 'Verify and connect')}
         </button>
+        <label className="flex basis-full items-center gap-2 text-sm">
+          <input type="checkbox" checked={remember} disabled={busy} onChange={e => setRemember(e.target.checked)} />
+          {text('在此设备记住密钥', 'Remember key on this device')}
+        </label>
       </form>
       {provider === 'gateway' && <a href="https://vercel.com/d?to=%2F%5Bteam%5D%2F~%2Fai-gateway%2Fapi-keys" target="_blank" rel="noreferrer" className="inline-block text-sm underline">{text('获取网关密钥', 'Get a gateway key')}</a>}
     </>}
-    <p className="text-xs text-stone-500">{text('密钥仅在当前标签页有效。刷新后需要重新接入，模型目录会在接入时更新。', 'The connection lasts for this tab. Reconnect after refreshing to load the current catalog.')}</p>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
   </section>;
 }

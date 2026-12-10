@@ -88,6 +88,7 @@ import {
 import { storageService } from '@/services/storageService';
 import { auth, logoutUser, uploadPDF, createCloudSession, updateCloudSessionState, saveStudyRecoveryCopy, studyRecoverySnapshot, markStudyRecovered, deleteCloudSession, deleteSkimSessionFromCloud, fetchSessionDetails, isEmailLinkSignIn, completeEmailLinkSignIn, getUserSessions, listExamMaterialLinks, saveTutorSessionToCloud, getTutorSessionsFromCloud, deleteTutorSessionFromCloud } from '@/services/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { restoreReadingConnections } from '@/services/readingConnection';
 import { LOCAL_WORKSPACE_USER, isLocalUser, isCloudUser, type WorkspaceUser as User } from '@/services/workspaceUser';
 import { Slide, ExplanationCache, ChatCache, ChatMessage, NotebookData, Note, AnnotationCache, SlideAnnotation, StudyMap, ViewMode, FileHistoryItem, SkimStage, QuizData, DocType, FilePersistedState, PersonaSettings, CloudSession, QuizRound, FlashCard, TrapItem, PageMarks, PageMark, StudyGuide, LectureRecord, LectureAudioRecording, LectureRealtimeLine, LectureRealtimeStatus, TurtleSoupState, PageCommentsCache, SlidePageComment, SavedArtifact, LSAPContentMap, LSAPState, LSAPBKTState, LSAPKnowledgeComponent, DailySegment, StudyFlowStep, ExamMaterialLink, AtomCoverageByKc, KcGlossaryEntry, TutorSession, SkimContentType, SkimAuxiliaryMaterial, SkimReadingRoute, SkimStudyStyle, SkimExplanationDepth, SkimExplanationStyle, SkimRecordDeck, SkimRecordCardState, LearnerProfileNotebook, ProfileNotebookUpdateSuggestion, StudyWitnessAwayEvent, StudyWitnessPageSegment, StudyWitnessPageSummary, StudyWitnessSession, LectureCaseLearningState } from '@/types';
 import {
@@ -1350,6 +1351,7 @@ const App: React.FC = () => {
   useEffect(() => {
     storageService.getAllHistory().then(setHistoryItems);
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      const readingKeysReady = restoreReadingConnections(currentUser ? 'user:' + currentUser.uid : 'guest');
       setAuthUser(currentUser);
       if (!currentUser) setUseLocalWorkspace(true);
       if (currentUser) {
@@ -1372,6 +1374,7 @@ const App: React.FC = () => {
           console.log("ℹ️ [App] No User Authenticated");
           setCurrentSessionId(null);
       }
+      await readingKeysReady;
       setAuthLoading(false);
     });
     return () => unsubscribe();
