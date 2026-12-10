@@ -7,6 +7,7 @@ import { isReadingStateFailure, readingStateFailure } from '@/services/readingSy
 import { useRecordLabels } from './useRecordLabels';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
 import { ReadingMessage } from './ReadingMessage';
+import { ReadingConversationRail } from './ReadingConversationRail';
 import { ReadingWaitingCat } from './ReadingWaitingCat';
 import { parseReadingResponse, type ReadingMedia } from './readingAids';
 import { useStudyDraft } from '@/features/studySupport/useStudyDraft';
@@ -1569,6 +1570,14 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     }
   }, [studyMap]);
 
+  const railEntries = useMemo(() => messages.map((message, index) => ({
+    id: getStableMessageId(message, index),
+    author: message.role === 'user' ? localizeText('你', 'You', language)
+      : message.skimReadingFormal ? localizeText('主线领读', 'Guided reading', language)
+      : localizeText('AI 回复', 'AI reply', language),
+    excerpt: (getDisplayedSkimMessageText(message) || '').trim().slice(0, 180).replace(/^[#>*\s]+/, '').replace(/\s+/g, ' ')
+      || localizeText('图片消息', 'Image message', language),
+  })), [messages, language]);
   const readingTranscriptRevision = JSON.stringify(messages.map((message, index) => [
     getStableMessageId(message, index), getDisplayedSkimMessageText(message),
   ]));
@@ -3486,6 +3495,16 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             </div>
         )}
 
+        <div className="reader-transcript-frame">
+        {railEntries.length > 0 && <ReadingConversationRail
+          key={`${understandingScope}:${stage}`}
+          entries={railEntries}
+          english={language === 'en'}
+          streamRef={chatContainerRef}
+          messageRefs={messageRefs}
+          onJump={jumpToReadingMessage}
+          onCancelJump={cancelReadingBookmark}
+        />}
         <div ref={chatContainerRef} className="reading-chat flex-1 min-w-0 overflow-y-auto custom-scrollbar bg-white">
              {messages.length === 0 ? (
                <ReadingWaitingCat
@@ -3943,6 +3962,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
              )}
              {isChatLoading && messages.length > 0 && <ReadingWaitingCat compact key={readingSessionKey} />}
              {recordCompletion}
+        </div>
         </div>
 
         {mobileImmersive ? <>
