@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { readLocalFile } from '@/services/localWorkspace';
 
 import * as pdfjsLib from 'pdfjs-dist';
