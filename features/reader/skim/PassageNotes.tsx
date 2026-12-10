@@ -111,20 +111,46 @@ export function PassageDialog({ note, number, point, english, busy, error, onClo
 }) {
   const [draft, setDraft] = useState('');
   const fold = useRef<HTMLButtonElement>(null), log = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState(() => ({ w: document.documentElement.clientWidth, h: window.innerHeight }));
+  const dialog = useRef<HTMLElement>(null);
+  const drag = useRef<{ id: number; offsetX: number; offsetY: number } | null>(null);
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [limits, setLimits] = useState({ x: 8, y: 8 });
+  useLayoutEffect(() => {
+    const panel = dialog.current!;
+    const measure = () => {
+      const rect = panel.getBoundingClientRect();
+      setLimits({ x: Math.max(8, document.documentElement.clientWidth - rect.width - 8),
+        y: Math.max(8, window.innerHeight - rect.height - 8) });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    window.addEventListener('resize', measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
   useEffect(() => {
     fold.current?.focus({ preventScroll: true });
-    const resize = () => setSize({ w: document.documentElement.clientWidth, h: window.innerHeight });
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
   }, []);
   useLayoutEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [note.turns, busy, error]);
   const pending = note.turns.at(-1)?.role === 'user' || !note.turns.length;
   const send = (q: string) => { if (q.trim() && !pending && !busy) { onSend(q.trim()); setDraft(''); } };
-  return createPortal(<section className="passage-dialog" role="dialog" aria-label={english ? 'Passage explanation' : '选段讲解'}
-    style={{ left: Math.max(8, Math.min(point.x, size.w-410)), top: Math.max(8, Math.min(point.y+12, size.h-444)) }}
+  return createPortal(<section ref={dialog} className="passage-dialog" data-moved={position ? true : undefined} role="dialog" aria-label={english ? 'Passage explanation' : '选段讲解'}
+    style={{ left: Math.max(8, Math.min(position?.x ?? point.x, limits.x)),
+      top: Math.max(8, Math.min(position?.y ?? point.y+12, limits.y)) }}
     onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
-    <header><strong><BookOpen size={16}/> {english ? 'Note' : '注'} {number} · {english ? 'Plain explanation' : '白话讲解'}</strong>
+    <header><strong title={english ? 'Drag to move' : '拖动标题栏移动窗口'}
+      onPointerDown={e => {
+        if (!e.isPrimary || e.button !== 0 || drag.current) return;
+        const rect = dialog.current!.getBoundingClientRect();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { id: e.pointerId, offsetX: e.clientX - rect.left, offsetY: e.clientY - rect.top };
+      }}
+      onPointerMove={e => {
+        const active = drag.current;
+        if (active?.id === e.pointerId) setPosition({ x: e.clientX - active.offsetX, y: e.clientY - active.offsetY });
+      }}
+      onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null; }}>
+      <BookOpen size={16}/> {english ? 'Note' : '注'} {number} · {english ? 'Plain explanation' : '白话讲解'}</strong>
       <button type="button" ref={fold} onClick={onClose}>{english ? 'Collapse' : '收起'} <ChevronDown size={15}/></button></header>
     <blockquote data-preserve-language="true">{note.quote}</blockquote>
     <div className="passage-log" ref={log} role="log" aria-live="polite">
