@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Type } from '@google/genai';
-import { connectReadingGateway, disconnectReadingGateway } from './readingConnection';
+import { connectReadingApi, disconnectReadingApi } from './readingConnection';
 import { setCurrentAppLanguage } from '@/shared/i18n/appLanguage';
 import { buildReadingAstraRequest, generateReadingContent, readingFailureMessage, READING_ASTRA_TIMEOUT_MS } from './readingAstraClient';
 
@@ -107,15 +107,38 @@ describe('Astra reading client', () => {
     vi.stubGlobal('fetch', fetcher);
     await expect(generateReadingContent(request(), { readingModel: model })).rejects.toMatchObject({ code: 'not_configured' });
     expect(fetcher).not.toHaveBeenCalled();
-    await connectReadingGateway('test-personal-key');
+    await connectReadingApi('gateway', 'test-personal-key');
     await generateReadingContent(request(), { readingModel: model });
     const [path, options] = fetcher.mock.calls[1];
     expect(path).toBe('/api/reading/models');
     expect(options.headers['X-Reading-Gateway-Key']).toBe('test-personal-key');
     expect(options.body).not.toContain('test-personal-key');
     expect(JSON.parse(options.body)).toMatchObject({ model, messages: buildReadingAstraRequest(request()).messages });
-    disconnectReadingGateway();
+    disconnectReadingApi();
     await expect(generateReadingContent(request(), { readingModel: model })).rejects.toMatchObject({ code: 'not_configured' });
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps independent provider keys and gateway keys scoped to the selected connection', async () => {
+    const direct = 'deepseek/direct:deepseek-flash';
+    const gateway = 'deepseek/deepseek-flash';
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({models:[{id:direct,name:'DeepSeek'}]}))
+      .mockResolvedValueOnce(Response.json({models:[{id:gateway,name:'DeepSeek'}]}))
+      .mockResolvedValueOnce(Response.json({text:'direct reply'}))
+      .mockResolvedValueOnce(Response.json({text:'gateway reply'}));
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      await connectReadingApi('deepseek','deepseek-test');
+      await connectReadingApi('gateway','gateway-test');
+      await generateReadingContent(request(), {readingModel:direct});
+      expect(fetcher.mock.calls[2][0]).toBe('/api/reading/direct');
+      expect(fetcher.mock.calls[2][1].headers).toEqual({'Content-Type':'application/json','X-Reading-Provider-Key':'deepseek-test'});
+      disconnectReadingApi('deepseek');
+      await expect(generateReadingContent(request(), {readingModel:direct})).rejects.toMatchObject({code:'not_configured'});
+      await generateReadingContent(request(), {readingModel:gateway});
+      expect(fetcher.mock.calls[3][0]).toBe('/api/reading/models');
+      expect(fetcher.mock.calls[3][1].headers['X-Reading-Gateway-Key']).toBe('gateway-test');
+    } finally { disconnectReadingApi(); }
   });
 });

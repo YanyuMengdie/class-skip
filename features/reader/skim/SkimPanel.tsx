@@ -1,4 +1,4 @@
-import { defaultReadingModel, isReadingModel, readingModelLabel, readingProviders, type ReadingModel } from '@/shared/readingModels';
+import { defaultReadingModel, directReadingModel, isReadingModel, readingModelLabel, readingProviders, type ReadingModel } from '@/shared/readingModels';
 import { ReadingApiSettings } from '@/shared/layout/ReadingApiSettings';
 import { preferredReadingModel, readingCatalog, subscribeReadingConnection } from '@/services/readingConnection';
 import { previousLearnerRequest } from '@/shared/i18n/explanationTranslation';
@@ -2583,8 +2583,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                 {Object.entries(readingProviders).map(([provider, name]) => {
                   const options = models.filter(model => model.id.startsWith(provider + '/'));
                   return options.length ? <optgroup key={provider} label={name}>
-                    {options.map(model => <option key={model.id} value={model.id}>{model.name}{model.vision || model.pdf ? '' : localizeText('（文字）', ' (text)', language)}</option>)}
-                  </optgroup> : !models.length && <option key={provider} disabled>{name} · {localizeText('需接入 API', 'API required', language)}</option>;
+                    {options.map(model => <option key={model.id} value={model.id}>{model.name} · {directReadingModel(model.id) ? localizeText('直连','Direct',language) : localizeText('网关','Gateway',language)}{model.vision || model.pdf ? '' : localizeText('（文字）', ' (text)', language)}</option>)}
+                  </optgroup> : <option key={provider} disabled>{name} · {localizeText('需接入 API', 'API required', language)}</option>;
                 })}
               </select>
               <button type="button" aria-expanded={apiSettingsOpen} onClick={() => setApiSettingsOpen(v => !v)} className="text-xs underline">

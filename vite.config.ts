@@ -5,7 +5,8 @@ import react from '@vitejs/plugin-react';
 import { examAstraProxy } from './server/examAstraProxy';
 import { readingAstraProxy } from './server/readingAstra';
 import { localAstraProxy } from './server/examAstraProxy';
-import { personalReadingKey, readingGatewayRequest } from './server/readingModels';
+import { personalReadingKey, readingGatewayRequest, directReadingRequest } from './server/readingModels';
+import { personalProviderKey } from './server/directReadingProviders';
 import { imagesAstraProxy } from './server/imagesAstra';
 import { canvasApiProxy } from './server/canvasProxy';
 import { littleReadingHandler } from './server/littleReadingApi';
@@ -115,6 +116,8 @@ export default defineConfig(({ mode }) => {
         // Keep provider credentials server-side; text requests never fall back to OpenAI.
         examAstraProxy(() => loadEnv(mode, path.resolve(__dirname), '').GEMINI_API_KEY || ''),
         readingAstraProxy(() => loadEnv(mode, path.resolve(__dirname), '').GEMINI_API_KEY || ''),
+        localAstraProxy({ name: 'class-skip-reading-direct', path: '/api/reading/direct', maxBodyBytes: 48 * 1024 * 1024,
+          readKey: personalProviderKey, request: directReadingRequest }),
         localAstraProxy({ name: 'class-skip-reading-models', path: '/api/reading/models', maxBodyBytes: 48 * 1024 * 1024,
           readKey: personalReadingKey,
           request: readingGatewayRequest,

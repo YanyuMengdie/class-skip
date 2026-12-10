@@ -1,4 +1,4 @@
-import { readingGatewayAccess } from './readingConnection';
+import { readingModelAccess } from './readingConnection';
 import { authenticatedApiFetch, ApiPayloadSizeError } from '@/services/authenticatedApi';
 import type { GenerateContentParameters } from '@google/genai';
 import type { AppLanguage } from '@/types';
@@ -117,7 +117,7 @@ export async function generateReadingContent(params: GenerateContentParameters, 
   const selected = options.readingModel;
   const multiModel = selected && selected !== defaultReadingModel;
   const errorForTurn = (code: string) => safeError(code, english, selected);
-  const access = multiModel ? readingGatewayAccess(selected) : null;
+  const access = multiModel ? readingModelAccess(selected) : null;
   if (multiModel && !access) throw errorForTurn('not_configured');
   const body = { ...request, ...(multiModel ? { model: selected } : {}), instructions: `${request.instructions}\n\n${readingOutputContract(options.outputLanguage ?? getCurrentAppLanguage(), options.englishAssignment)}`, ...(options.profile ? { profile: options.profile } : {}) };
   const externalSignal = params.config?.abortSignal;
@@ -134,9 +134,9 @@ export async function generateReadingContent(params: GenerateContentParameters, 
         const { prepareReadingPages } = await import('./readingPageImages');
         for (const message of body.messages) message.parts = await prepareReadingPages(message.parts, !access.entry.vision, controller.signal, english);
       }
-      response = await authenticatedApiFetch(multiModel ? '/api/reading/models' : '/api/reading/gemini', {
+      response = await authenticatedApiFetch(access?.path ?? '/api/reading/gemini', {
         method: 'POST', credentials: 'same-origin', redirect: 'error', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', ...(access ? { 'X-Reading-Gateway-Key': access.key } : {}) }, body: JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', ...(access ? { [access.header]: access.key } : {}) }, body: JSON.stringify(body),
       });
     } catch (error) {
       if (error instanceof ReadingAstraClientError) throw error;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readingModels, defaultReadingModel } from '../shared/readingModels';
-import { personalReadingKey, readingGatewayRequest, requestReadingModel } from './readingModels';
+import { directReadingRequest, personalReadingKey, readingGatewayRequest, requestReadingModel } from './readingModels';
 
 const turn = {
   instructions: 'Continue the same reading.',
@@ -13,6 +13,33 @@ const turn = {
 };
 
 describe('reading model selection', () => {
+  it.each([
+    ['deepseek','https://api.deepseek.com','deepseek-flash'],
+    ['openai','https://api.openai.com/v1','gpt-6.2-sol'],
+    ['alibaba','https://dashscope.aliyuncs.com/compatible-mode/v1','qwen4-max'],
+    ['bytedance','https://ark.cn-beijing.volces.com/api/v3','doubao-seed'],
+    ['anthropic','https://api.anthropic.com/v1','claude-sonnet-5'],
+    ['google','https://generativelanguage.googleapis.com/v1beta','gemini-4-neon'],
+  ])('lists and calls %s on the first-party endpoint', async (provider,base,id) => {
+    const google = provider === 'google';
+    const claude = provider === 'anthropic';
+    const upstream = vi.fn()
+      .mockResolvedValueOnce(Response.json(google ? {models:[{name:'models/'+id,supportedGenerationMethods:['generateContent']}]} : {data:[{id}]}))
+      .mockResolvedValueOnce(Response.json(claude ? {stop_reason:'end_turn',content:[{type:'text',text:'answer'}]}
+        : {choices:[{finish_reason:'stop',message:{content:'answer'}}]}));
+    const options = { signal: new AbortController().signal, fetch: upstream };
+    const model = provider + '/direct:' + id;
+    expect(await directReadingRequest('own-key',{operation:'connect',provider},options)).toMatchObject({models:[{id:model}]});
+    expect(upstream.mock.calls[0][0].split('?')[0]).toBe(base+'/models');
+    expect(await directReadingRequest('own-key',{...turn,model},options)).toEqual({text:'answer'});
+    const [url, init] = upstream.mock.calls[1];
+    expect(url).toBe(base+(claude ? '/messages' : google ? '/openai/chat/completions' : '/chat/completions'));
+    expect(init.headers[claude ? 'x-api-key' : 'Authorization']).toBe(claude ? 'own-key' : 'Bearer own-key');
+    expect(JSON.parse(init.body).model).toBe(id);
+    await expect(readingGatewayRequest('own-key',{...turn,model},options)).rejects.toMatchObject({code:'invalid_request'});
+    await expect(directReadingRequest('own-key',{...turn,model:provider+'/'+id},options)).rejects.toMatchObject({code:'invalid_request'});
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
   it('validates personal access before listing current reading models, newest first', async () => {
     expect(() => personalReadingKey({ headers: {} })).toThrow();
     const verify = { operation: 'connect' };

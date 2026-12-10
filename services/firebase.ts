@@ -1,4 +1,4 @@
-import { disconnectReadingGateway } from './readingConnection';
+import { disconnectReadingApi } from './readingConnection';
 import { readingCloudPatch } from './cloudStudy/readingPatch';
 import { saveRecoveryCopy } from './cloudStudy/recovery';
 import { createFirestoreStudyRecord } from './cloudStudy/firestoreBackend';
@@ -79,7 +79,7 @@ export const loginWithGoogle = async () => {
 };
 
 export const logoutUser = async () => {
-  disconnectReadingGateway();
+  disconnectReadingApi();
   await signOut(auth);
   console.log("[Auth] User Signed Out");
 };

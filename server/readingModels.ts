@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
-import { defaultReadingModel, isReadingModel, parseReadingCatalog } from '../shared/readingModels.js';
+import { defaultReadingModel, directReadingModel, isReadingModel, parseReadingCatalog } from '../shared/readingModels.js';
+import { directCompletion, listDirectModels } from './directReadingProviders.js';
 import { ASTRA_TIMEOUT_MS, ExamAstraError } from './examAstra.js';
 import { parseReadingAstraRequest, readingAstraFormat } from './readingAstra.js';
 import type { ReadingAstraPart } from './readingAstra.js';
@@ -39,14 +40,23 @@ export async function readingGatewayRequest(key: string, raw: unknown, options: 
   return requestReadingModel(key, raw, options);
 }
 
-export async function requestReadingModel(gatewayKey: string, raw: unknown,
-  options: { signal?: AbortSignal; fetch?: typeof fetch } = {}) {
+export async function directReadingRequest(key: string, raw: unknown, options: { signal: AbortSignal; fetch?: typeof fetch }) {
+  if (raw && typeof raw === 'object' && 'operation' in raw && raw.operation === 'connect') {
+    return listDirectModels('provider' in raw ? raw.provider : undefined, key, options);
+  }
+  return requestReadingModel(key, raw, options, 'direct');
+}
+
+export async function requestReadingModel(key: string, raw: unknown,
+  options: { signal?: AbortSignal; fetch?: typeof fetch } = {}, route: 'gateway' | 'direct' = 'gateway') {
   if (!raw || typeof raw !== 'object' || !('model' in raw)) throw new ExamAstraError('invalid_request', 400, 'Missing model.');
   const { model, ...body } = raw;
   if (!isReadingModel(model) || model === defaultReadingModel) throw new ExamAstraError('invalid_request', 400, 'Unknown model.');
+  const direct = directReadingModel(model);
+  if (Boolean(direct) !== (route === 'direct')) throw new ExamAstraError('invalid_request', 400, 'Model and credential route must match.');
   const request = parseReadingAstraRequest(body);
   const format = request.schema === undefined ? undefined : readingAstraFormat(request.schema);
-  if (!gatewayKey) throw new ExamAstraError('not_configured', 401, 'Reading model credentials missing.');
+  if (!key) throw new ExamAstraError('not_configured', 401, 'Reading model credentials missing.');
 
   // Some providers support JSON via instructions only. Preserve the same schema and app validation for all.
   const instructions = format ? request.instructions + '\nReturn only one JSON object matching this schema:\n' + JSON.stringify(format.schema) : request.instructions;
@@ -59,17 +69,22 @@ export async function requestReadingModel(gatewayKey: string, raw: unknown,
   const timeout = AbortSignal.timeout(ASTRA_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
   try {
-    const response = await (options.fetch ?? fetch)('https://ai-gateway.vercel.sh/v1/chat/completions', {
-      method: 'POST', signal, redirect: 'error', headers: { Authorization: 'Bearer ' + gatewayKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const chat = [{ role: 'system', content: instructions }, ...messages];
+    const upstream = direct ? directCompletion(direct.provider, key, direct.model, request, instructions, chat) : {
+      url: 'https://ai-gateway.vercel.sh/v1/chat/completions', headers: { Authorization: 'Bearer ' + key },
+      body: {
         model,
-        messages: [{ role: 'system', content: instructions }, ...messages],
+        messages: chat,
         ...(format && !model.startsWith('anthropic/') ? { response_format: { type: 'json_object' } } : {}),
         max_tokens: request.maxOutputTokens,
-      }),
+      },
+    };
+    const response = await (options.fetch ?? fetch)(upstream.url, {
+      method: 'POST', signal, redirect: 'error', headers: { ...upstream.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(upstream.body),
     });
     if (!response.ok) {
-      if (response.status === 403) {
+      if (!direct && response.status === 403) {
         const detail = await response.json().catch(() => null);
         if (/free tier/i.test(detail?.error?.message ?? '')) throw new ExamAstraError('gateway_tier', 403, 'This model requires paid gateway credits.');
       }
@@ -77,7 +92,10 @@ export async function requestReadingModel(gatewayKey: string, raw: unknown,
       throw new ExamAstraError(codes[response.status] ?? 'unavailable', response.status, 'Reading provider rejected the request.');
     }
     const result = await response.json();
-    const choice = result.choices?.[0];
+    const choice = direct?.provider === 'anthropic' ? {
+      finish_reason: result.stop_reason === 'end_turn' || result.stop_reason === 'stop_sequence' ? 'stop' : result.stop_reason,
+      message: { content: result.content?.filter((p: { type: string }) => p.type === 'text').map((p: { text: string }) => p.text).join('\n') },
+    } : result.choices?.[0];
     if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string' || !choice.message.content.trim()) {
       throw new ExamAstraError('incomplete', 502, 'Incomplete reading reply.');
     }

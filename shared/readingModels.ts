@@ -8,6 +8,16 @@ export const readingModels = {
   'alibaba/qwen3.5-plus': '通义千问 · Qwen3.5 Plus',
 } as const;
 
+export type ReadingProvider = keyof typeof readingProviders;
+export type ReadingConnectionId = ReadingProvider | 'gateway';
+export const isReadingProvider = (value: unknown): value is ReadingProvider =>
+  typeof value === 'string' && Object.hasOwn(readingProviders, value);
+
+// Keep the billing route in the saved selection even when two catalogs list the same model.
+export function directReadingModel(id: string) {
+  const match = /^([a-z]+)\/direct:([a-z0-9][a-z0-9._:-]{0,130})$/i.exec(id);
+  return match && isReadingProvider(match[1]) ? { provider: match[1], model: match[2] } : null;
+}
 export const defaultReadingModel = 'gemini-3.8-flash';
 export type GatewayModelId = `${string}/${string}`;
 export type ReadingModel = typeof defaultReadingModel | GatewayModelId;
@@ -21,7 +31,7 @@ export function isGatewayModel(value: unknown): value is GatewayModelId {
     && Object.hasOwn(readingProviders, value.split('/')[0]);
 }
 export const isReadingModel = (value: unknown): value is ReadingModel => value === defaultReadingModel || isGatewayModel(value);
-export const readingModelLabel = (model: ReadingModel) => readingModels[model as keyof typeof readingModels] ?? model;
+export const readingModelLabel = (model: ReadingModel) => readingModels[model as keyof typeof readingModels] ?? directReadingModel(model)?.model ?? model;
 
 export type ReadingCatalogEntry = { id: GatewayModelId; name: string; released: number; vision: boolean; pdf: boolean };
 export function parseReadingCatalog(data: unknown): ReadingCatalogEntry[] {
