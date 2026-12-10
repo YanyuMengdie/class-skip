@@ -41,13 +41,14 @@ function failure(error: unknown): { status: number; code: string; message: strin
   if (error instanceof ExamAstraError || error instanceof CanvasProxyError) return error;
   return { status: 502, code: 'unavailable', message: '服务暂时不可用，请稍后重试。' };
 }
-export function modelHandler(options: { key: string; maxBytes: number; request: (key: string, raw: unknown, options: { signal: AbortSignal }) => Promise<unknown> }) {
+export function modelHandler(options: { key: string | ((request: Request) => string); maxBytes: number; request: (key: string, raw: unknown, options: { signal: AbortSignal }) => Promise<unknown> }) {
   return async (request: Request, response: ServerResponse) => {
     headers(response);
     if (request.method !== 'POST') return json(response, 405, { error: { code: 'invalid_request', message: 'Use POST.' } });
     const controller = new AbortController(); const abort = () => controller.abort();
     response.once('close', abort); request.once('aborted', abort);
     try {
+      const key = typeof options.key === 'function' ? options.key(request) : process.env[options.key] || '';
       const envelope = body(request, Math.min(options.maxBytes, 4_000_000));
       const stored = await readRequestPayload(request, envelope, options.maxBytes, controller.signal);
       let input: unknown = envelope;
@@ -55,7 +56,7 @@ export function modelHandler(options: { key: string; maxBytes: number; request: 
         try { input = JSON.parse(stored.toString('utf8')); }
         catch { throw new ExamAstraError('invalid_request', 400, '无法识别暂存资料。'); }
       }
-      const result = await options.request(process.env[options.key] || '', input, { signal: controller.signal });
+      const result = await options.request(key, input, { signal: controller.signal });
       await json(response, 200, result);
     } catch (error) {
       const safe = failure(error);

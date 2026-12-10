@@ -10,7 +10,7 @@ export async function prepareReadingPages(parts: Parts, textOnly: boolean, signa
   let encodedSize = 0;
   for (const part of parts) {
     if (!('inlineData' in part) || part.inlineData.mimeType !== 'application/pdf') {
-      if (textOnly && 'inlineData' in part) throw new ReadingAstraClientError(english ? 'This conversation includes an image. DeepSeek V3.1 accepts text only.' : '这段对话含有图片。DeepSeek V3.1 只支持文字，请选择能看图的模型。', 'unsupported_image');
+      if (textOnly && 'inlineData' in part) throw new ReadingAstraClientError(english ? 'This conversation includes an image. This model accepts text only.' : '这段对话含有图片。当前模型只支持文字，请选择能看图的模型。', 'unsupported_image');
       output.push(part);
       continue;
     }

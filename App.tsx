@@ -561,12 +561,8 @@ const App: React.FC = () => {
   }, [activeSkim, skimActiveLoading, skimSessions, updateActiveSkimSession]);
   const setSkimAuxiliaryMaterial = useCallback((next: SkimAuxiliaryMaterial | null) => updateActiveSkimSession(s => ({ ...s, auxiliaryMaterial: next })), [updateActiveSkimSession]);
   const setSkimReadingRoute = useCallback((route: SkimReadingRoute | null) => updateActiveSkimSession(s => ({ ...s, readingRoute: route })), [updateActiveSkimSession]);
-  const setSkimExplanationStyle = useCallback((explanationStyle: SkimExplanationStyle) => updateActiveSkimSession(s => ({
-    ...s,
-    explanationStyle,
-    explanationDepth: 'normal',
-  })), [updateActiveSkimSession]);
   const setSkimStudyStyle = useCallback((studyStyle: SkimStudyStyle) => {
+    if (activeSkim.studyStyle === 'records' && (activeSkim.recordDeck || activeSkim.stage === 'reading')) return;
     if (studyStyle === 'continuous') {
       const page = Math.max(1, Math.min(activeSkim.continuousLastPage ?? 1, Math.max(1, slides.length)));
       setCurrentIndex(page - 1);
@@ -595,7 +591,7 @@ const App: React.FC = () => {
           }
         : { readingRoute: s.recordDeck ? s.readingRoute : null }),
     }));
-  }, [activeSkim.continuousLastPage, currentIndex, slides.length, updateActiveSkimSession]);
+  }, [activeSkim, currentIndex, slides.length, updateActiveSkimSession]);
   const setSkimRecordDeck = useCallback<React.Dispatch<React.SetStateAction<SkimRecordDeck | null>>>(
     value => updateActiveSkimSession(s => ({
       ...s,
@@ -4333,8 +4329,6 @@ const App: React.FC = () => {
           onReadingRouteChange={setSkimReadingRoute}
           studyStyle={activeSkim.studyStyle ?? 'continuous'}
           onStudyStyleChange={setSkimStudyStyle}
-          explanationStyle={activeSkim.explanationStyle ?? (activeSkim.explanationDepth === 'simple' ? 'interesting' : 'standard')}
-          onExplanationStyleChange={setSkimExplanationStyle}
           recordDeck={activeSkim.recordDeck ?? null}
           onRecordDeckChange={setSkimRecordDeck}
           activeRecordCard={activeRecordCard}

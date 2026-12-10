@@ -38,7 +38,7 @@ export function examAstraProxy(readKey: () => string): Plugin {
 
 /** Reuse the same loopback/origin and credential boundary for each local model feature. */
 export function localAstraProxy(config: {
-  name: string; path: string; model?: string; maxBodyBytes: number; readKey: () => string;
+  name: string; path: string; model?: string; maxBodyBytes: number; readKey: (request: IncomingMessage) => string;
   request: (key: string, body: unknown, options: { signal: AbortSignal }) => Promise<unknown>;
 }): Plugin {
   return { name: config.name, configureServer(server) {
@@ -49,7 +49,9 @@ export function localAstraProxy(config: {
       if (!isLocalExamRequest(request)) return send(403, { error: { code: 'unauthorized', message: 'Local requests only.' } });
       const pathname = request.url?.split('?')[0] ?? '/';
       if (pathname === '/status' && request.method === 'GET') {
-        return send(200, { configured: !!config.readKey().trim(), model: config.model ?? ASTRA_MODEL });
+        let configured = false;
+        try { configured = !!config.readKey(request).trim(); } catch { /* Missing personal key. */ }
+        return send(200, { configured, model: config.model ?? ASTRA_MODEL });
       }
       if (pathname !== '/' && pathname !== '') return send(404, { error: { code: 'invalid_request', message: 'Unknown endpoint.' } });
       if (request.method !== 'POST') return send(405, { error: { code: 'invalid_request', message: 'Use POST.' } });
@@ -62,7 +64,7 @@ export function localAstraProxy(config: {
       response.once('close', abort);
       try {
         // Missing credentials never trigger a provider request. No key is returned to the browser.
-        const apiKey = config.readKey();
+        const apiKey = config.readKey(request);
         if (!apiKey.trim()) throw new ExamAstraError('not_configured', 503, 'Model API key is not configured.');
         const result = await config.request(apiKey, await readBody(request, config.maxBodyBytes), { signal: controller.signal });
         send(200, result);

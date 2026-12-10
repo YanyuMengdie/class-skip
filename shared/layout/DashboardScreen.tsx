@@ -1,3 +1,4 @@
+import { ReadingApiSettings } from './ReadingApiSettings';
 import { BatchHandoutDialog } from '@/features/reader/auto-handout/BatchHandoutDialog';
 import { watchLibraryMetadata } from '@/services/libraryArchiveService';
 import { previousLearnerRequest } from '@/shared/i18n/explanationTranslation';
@@ -2644,6 +2645,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const renderSettings = () => (
     <div className="mx-auto max-w-4xl space-y-6">
+      <ReadingApiSettings />
       <section className="rounded-xl border border-slate-200 bg-white p-6 md:p-8">
         <div className="flex items-start gap-4">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white">

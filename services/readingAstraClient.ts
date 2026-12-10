@@ -1,7 +1,8 @@
+import { readingGatewayAccess } from './readingConnection';
 import { authenticatedApiFetch, ApiPayloadSizeError } from '@/services/authenticatedApi';
 import type { GenerateContentParameters } from '@google/genai';
 import type { AppLanguage } from '@/types';
-import { defaultReadingModel, readingModels, type ReadingModel } from '@/shared/readingModels';
+import { defaultReadingModel, readingModelLabel, type ReadingModel } from '@/shared/readingModels';
 import { getAIOutputLanguageInstruction, getCurrentAppLanguage } from '@/shared/i18n/appLanguage';
 
 type ReadingPart = { text: string } | { inlineData: { mimeType: string; data: string } };
@@ -71,7 +72,7 @@ function safeError(code: string, english: boolean, model?: ReadingModel): Error 
   if (model && model !== defaultReadingModel) {
     const reasons: Record<string, [string, string]> = {
       unauthorized: ['没有访问此模型的权限', 'Access denied'],
-      not_configured: ['尚未配置访问凭据', 'Credentials missing'],
+      not_configured: ['请先在设置中接入领读模型 API', 'Connect the reading model API in settings first'],
       gateway_tier: ['此型号需要 Vercel AI Gateway 的付费额度，当前项目尚未开通。', 'This model requires paid Vercel AI Gateway credits for this project.'],
       billing_required: ['服务额度不足', 'Insufficient credits'],
       rate_limit: ['请求频率或额度受限', 'Rate or quota limit reached'],
@@ -81,7 +82,7 @@ function safeError(code: string, english: boolean, model?: ReadingModel): Error 
       network_error: ['无法连接领读服务', 'Could not reach the reading service'],
     };
     const reason = reasons[code] ?? ['服务暂时不可用', 'Model unavailable'];
-    return new ReadingAstraClientError(readingModels[model] + ' · ' + reason[english ? 1 : 0], code);
+    return new ReadingAstraClientError(readingModelLabel(model) + ' · ' + reason[english ? 1 : 0], code);
   }
   const messages: Record<string, [string, string]> = {
     not_configured: ['尚未读取到 Gemini API 密钥，请检查副本配置。', 'The Gemini API key is not configured.'],
@@ -116,6 +117,8 @@ export async function generateReadingContent(params: GenerateContentParameters, 
   const selected = options.readingModel;
   const multiModel = selected && selected !== defaultReadingModel;
   const errorForTurn = (code: string) => safeError(code, english, selected);
+  const access = multiModel ? readingGatewayAccess(selected) : null;
+  if (multiModel && !access) throw errorForTurn('not_configured');
   const body = { ...request, ...(multiModel ? { model: selected } : {}), instructions: `${request.instructions}\n\n${readingOutputContract(options.outputLanguage ?? getCurrentAppLanguage(), options.englishAssignment)}`, ...(options.profile ? { profile: options.profile } : {}) };
   const externalSignal = params.config?.abortSignal;
   if (externalSignal?.aborted) throw abortError();
@@ -127,14 +130,13 @@ export async function generateReadingContent(params: GenerateContentParameters, 
   try {
     let response: Response;
     try {
-      const adaptsPdf = selected === 'bytedance/seed-2.1-turbo' || selected === 'alibaba/qwen3.5-plus' || selected === 'deepseek/deepseek-v3.1';
-      if (adaptsPdf && body.messages.some(message => message.parts.some(part => 'inlineData' in part))) {
+      if (access && !access.entry.pdf && body.messages.some(message => message.parts.some(part => 'inlineData' in part))) {
         const { prepareReadingPages } = await import('./readingPageImages');
-        for (const message of body.messages) message.parts = await prepareReadingPages(message.parts, selected === 'deepseek/deepseek-v3.1', controller.signal, english);
+        for (const message of body.messages) message.parts = await prepareReadingPages(message.parts, !access.entry.vision, controller.signal, english);
       }
       response = await authenticatedApiFetch(multiModel ? '/api/reading/models' : '/api/reading/gemini', {
         method: 'POST', credentials: 'same-origin', redirect: 'error', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', ...(access ? { 'X-Reading-Gateway-Key': access.key } : {}) }, body: JSON.stringify(body),
       });
     } catch (error) {
       if (error instanceof ReadingAstraClientError) throw error;

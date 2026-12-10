@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readingModels, defaultReadingModel } from '../shared/readingModels';
-import { requestReadingModel } from './readingModels';
+import { personalReadingKey, readingGatewayRequest, requestReadingModel } from './readingModels';
 
 const turn = {
   instructions: 'Continue the same reading.',
@@ -13,6 +13,21 @@ const turn = {
 };
 
 describe('reading model selection', () => {
+  it('validates personal access before listing current reading models, newest first', async () => {
+    expect(() => personalReadingKey({ headers: {} })).toThrow();
+    const verify = { operation: 'connect' };
+    const signal = new AbortController().signal;
+    const upstream = vi.fn().mockResolvedValueOnce(new Response(null, {status:401}));
+    await expect(readingGatewayRequest('invalid', verify, { signal, fetch: upstream })).rejects.toMatchObject({code:'unauthorized'});
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const language = { type: 'language', name: 'test', released: 10 };
+    upstream.mockResolvedValueOnce(Response.json({balance:'0'})).mockResolvedValueOnce(Response.json({data:[
+      {...language, id:'openai/test-a'}, {...language, id:'deepseek/test-b', released:20},
+      {...language, id:'google/image', tags:['image-generation']}, {...language, id:'alibaba/video', type:'video'},
+    ]}));
+    const result = await readingGatewayRequest('valid', verify, { signal, fetch: upstream });
+    expect(result).toMatchObject({models:[{id:'deepseek/test-b'},{id:'openai/test-a'}]});
+  });
   it.each(Object.keys(readingModels).filter(id => id !== defaultReadingModel))('routes %s with the current source and transcript', async model => {
     const upstream = vi.fn(async (_url: string, _options: RequestInit) => Response.json({
       choices: [{ finish_reason: 'stop', message: { content: '{"messageMarkdown":"answer"}' } }],

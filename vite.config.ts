@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react';
 import { examAstraProxy } from './server/examAstraProxy';
 import { readingAstraProxy } from './server/readingAstra';
 import { localAstraProxy } from './server/examAstraProxy';
-import { requestReadingModel } from './server/readingModels';
+import { personalReadingKey, readingGatewayRequest } from './server/readingModels';
 import { imagesAstraProxy } from './server/imagesAstra';
 import { canvasApiProxy } from './server/canvasProxy';
 import { littleReadingHandler } from './server/littleReadingApi';
@@ -116,8 +116,8 @@ export default defineConfig(({ mode }) => {
         examAstraProxy(() => loadEnv(mode, path.resolve(__dirname), '').GEMINI_API_KEY || ''),
         readingAstraProxy(() => loadEnv(mode, path.resolve(__dirname), '').GEMINI_API_KEY || ''),
         localAstraProxy({ name: 'class-skip-reading-models', path: '/api/reading/models', maxBodyBytes: 48 * 1024 * 1024,
-          readKey: () => env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN || '',
-          request: requestReadingModel,
+          readKey: personalReadingKey,
+          request: readingGatewayRequest,
         }),
         // Flash outputs text only. Images and realtime transcription retain dedicated providers.
         imagesAstraProxy(() => loadEnv(mode, path.resolve(__dirname), '').OPENAI_API_KEY || ''),

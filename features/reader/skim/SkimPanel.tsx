@@ -1,4 +1,6 @@
-import { defaultReadingModel, isReadingModel, readingModels, type ReadingModel } from '@/shared/readingModels';
+import { defaultReadingModel, isReadingModel, readingModelLabel, readingProviders, type ReadingModel } from '@/shared/readingModels';
+import { ReadingApiSettings } from '@/shared/layout/ReadingApiSettings';
+import { preferredReadingModel, readingCatalog, subscribeReadingConnection } from '@/services/readingConnection';
 import { previousLearnerRequest } from '@/shared/i18n/explanationTranslation';
 import { useReadingScroll } from '../mobile/useReadingScroll';
 import { flushSync, createPortal } from 'react-dom';
@@ -24,6 +26,7 @@ import React, {
   useRef,
   useEffect,
   useDeferredValue,
+  useSyncExternalStore,
   useMemo,
   Component,
   type ErrorInfo,
@@ -34,9 +37,9 @@ import type { Components } from 'react-markdown';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
-import { StudyMap, ChatMessage, Prerequisite, QuizData, SkimStage, DocType, SkimContentType, SkimAuxiliaryMaterial, SkimAuxiliaryMaterialRole, SkimAuxiliaryUseMode, SkimReadingRoute, SkimReadingRouteNode, SkimReadingMessageAnchor, SkimReadingAnchorKind, CloudSession, SkimStudyStyle, SkimExplanationDepth, SkimExplanationStyle, SkimExplanationVariantKey, SkimModuleTakeaway, SkimRecordDeck, SkimRecordCardState, LectureCaseLearningState } from '@/types';
+import { StudyMap, ChatMessage, Prerequisite, QuizData, SkimStage, DocType, SkimContentType, SkimAuxiliaryMaterial, SkimAuxiliaryMaterialRole, SkimAuxiliaryUseMode, SkimReadingRoute, SkimReadingRouteNode, SkimReadingMessageAnchor, SkimReadingAnchorKind, CloudSession, SkimStudyStyle, SkimExplanationVariantKey, SkimModuleTakeaway, SkimRecordDeck, SkimRecordCardState, LectureCaseLearningState } from '@/types';
 import { Rocket, Send, Square, PencilLine, Map, MessageCircle, Bot, AlertCircle, HelpCircle, CheckCircle2, ShieldAlert, ArrowRight, BookOpen, BrainCircuit, Lightbulb, Lock, SkipForward, Move, ListChecks, ClipboardList, Loader2, ChevronDown, Upload, Trash2, ImagePlus, X, Maximize2, Minimize2, Folder, LayoutGrid, Link2, Plus, RefreshCw, Library, RotateCcw, Check, MoreHorizontal, ArrowDown } from 'lucide-react';
-import { chatWithSkimAdaptiveTutor, generateContinuousLectureTurn, generateContinuousLectureVariant, generateLegacyRecordExplanationVariant, generateGatekeeperQuiz, generateModuleKnowledgeExtraction, generateModuleTakeaways, generateSkimReadingRoute } from '@/services/geminiService';
+import { chatWithSkimAdaptiveTutor, generateContinuousLectureTurn, generateGatekeeperQuiz, generateModuleKnowledgeExtraction, generateModuleTakeaways, generateSkimReadingRoute } from '@/services/geminiService';
 import { readingFailureMessage } from '@/services/readingAstraClient';
 import { fetchFileFromUrl, readFileAsDataURL, extractPdfPageRange } from '@/lib/pdf/pdfUtils';
 import { getMessageImages } from '@/lib/chat/messageUtils';
@@ -45,11 +48,9 @@ import { LectureCaseArchive } from './LectureCaseArchive';
 import {
   canRewriteSkimExplanation,
   createSkimExplanationState,
-  createSkimExplanationStateFromLegacyMessage,
   getActiveSkimExplanationVariant,
   getDisplayedSkimMessageText,
   getDisplayedSkimReadingMedia,
-  getSkimExplanationVariantKey,
   isLegacyRecordExplanationCandidate,
   resolveSkimExplanationPageBounds,
   shouldUseConnectedLectureExplanation,
@@ -137,8 +138,6 @@ interface SkimPanelProps {
   onStartTutorMode?: () => void;
   studyStyle: SkimStudyStyle;
   onStudyStyleChange: (next: SkimStudyStyle) => void;
-  explanationStyle: SkimExplanationStyle;
-  onExplanationStyleChange: (next: SkimExplanationStyle) => void;
   recordDeck?: SkimRecordDeck | null;
   onRecordDeckChange?: (next: SkimRecordDeck | null) => void;
   activeRecordCard?: SkimRecordCardState | null;
@@ -940,8 +939,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   onStartTutorMode,
   studyStyle,
   onStudyStyleChange,
-  explanationStyle,
-  onExplanationStyleChange,
   recordDeck = null,
   onRecordDeckChange,
   activeRecordCard = null,
@@ -963,8 +960,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const [input, setInput, saveInputDraft] = useStudyDraft(`skim:${readingSessionKey}:${studyStyle}:${activeRecordCard?.id ?? ''}`);
   const [isChatLoading, setIsChatLoading] = useState(false);
   const autoStartSeenRef = useRef<string | null>(null);
-  const [variantLoadingMessageId, setVariantLoadingMessageId] = useState<string | null>(null);
-  const [variantErrors, setVariantErrors] = useState<Record<string, string>>({});
   const [explanationGenerationError, setExplanationGenerationError] = useState<string | null>(null);
   const [localPrereqs, setLocalPrereqs] = useState<Prerequisite[]>([]);
   const [understandingSelection, setUnderstandingSelection] = useState<{ scope: string; messageId: string } | null>(null);
@@ -1154,7 +1149,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       </div>
     </div>
   );
-  const studyStyleSelector = (
+  const studyStyleSelector = studyStyle === 'records' && (recordDeck || stage === 'reading') ? null : (
     <div className="flex flex-col gap-2">
       <label className="text-xs text-stone-500">学习方式</label>
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-stone-100 p-1">
@@ -1531,12 +1526,10 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const draftToGuideLockRef = useRef(false);
   const notebookHintTimerRef = useRef<number | null>(null);
 
-  const [readingModel, setReadingModel] = useState<ReadingModel>(() => {
-    try {
-      const saved = localStorage.getItem('classskip-reading-model');
-      return isReadingModel(saved) ? saved : defaultReadingModel;
-    } catch { return defaultReadingModel; }
-  });
+  const models = useSyncExternalStore(subscribeReadingConnection, readingCatalog);
+  const [selectedModel, setReadingModel] = useState<ReadingModel>(preferredReadingModel);
+  const readingModel = models.some(m => m.id === selectedModel) ? selectedModel : defaultReadingModel;
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const { markReplyArrival, replyArrivalRef } = useReplyArrival();
@@ -1545,7 +1538,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const isResizingRef = useRef(false);
   /** 略读对话：取消进行中的 `chatWithSkimAdaptiveTutor`（与 `@google/genai` 的 `config.abortSignal` 对齐） */
   const skimAbortControllerRef = useRef<AbortController | null>(null);
-  const variantAbortControllerRef = useRef<AbortController | null>(null);
   /** SDK 偶发在 abort 后仍 resolve 时，与 `signal.aborted` 双保险，避免误追加助手气泡 */
   const skimGenerationCancelledRef = useRef(false);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
@@ -1553,7 +1545,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const [pendingImages, setPendingImages] = useState<string[]>([]);
   const ownExplanationBusy = isChatLoading
     || understandingBusy
-    || variantLoadingMessageId !== null
     || takeawaysLoading
     || knowledgeExtractionLoading;
   const isExplanationBusy = ownExplanationBusy || externalBusy;
@@ -1561,14 +1552,11 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
 
   useEffect(() => {
     setIsChatLoading(false);
-    setVariantLoadingMessageId(null);
-    setVariantErrors({});
     setExplanationGenerationError(null);
     return () => {
       recordOpeningStartedRef.current = null;
       skimGenerationCancelledRef.current = true;
       skimAbortControllerRef.current?.abort();
-      variantAbortControllerRef.current?.abort();
     };
   }, [understandingScope]);
 
@@ -1722,7 +1710,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       if (notebookHintTimerRef.current != null) {
         window.clearTimeout(notebookHintTimerRef.current);
       }
-      variantAbortControllerRef.current?.abort();
     };
   }, []);
 
@@ -1969,9 +1956,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const handleStopSkimChat = () => {
       skimGenerationCancelledRef.current = true;
       skimAbortControllerRef.current?.abort();
-      variantAbortControllerRef.current?.abort();
       setIsChatLoading(false);
-      setVariantLoadingMessageId(null);
   };
 
   const handleJumpToRouteItem = (item: SkimRouteDisplayItem) => {
@@ -2012,7 +1997,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
    */
   const handleEditUserMessageAtIndex = (idx: number) => {
       if (idx < 0 || idx >= messages.length || messages[idx].role !== 'user') return;
-      if (variantLoadingMessageId !== null) return;
 
       if (isChatLoading) {
           handleStopSkimChat();
@@ -2191,7 +2175,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               docType,
               readingOptions: skimReadingOpts,
               depth: 'normal',
-              style: explanationStyle,
+              style: 'standard',
               pageStart: explanationPageBounds.pageStart,
               pageEnd: explanationPageBounds.pageEnd,
               turnIntent: isKnowledgeExtractionAnswer ? 'knowledge-extraction-feedback' : 'standard',
@@ -2250,7 +2234,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                 skimExplanation: createSkimExplanationState(
                   { ...explanationDraft, messageMarkdown: normalizedResponse },
                   'normal',
-                  explanationStyle,
+                  'standard',
                 ),
               } : {}),
               ...(isKnowledgeExtractionAnswer ? { skimKnowledgeExtractionFeedback: true } : {}),
@@ -2290,196 +2274,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         ? withActiveSkimExplanationVariant(message, key)
         : message
     )));
-  };
-
-  const handleBootstrapLegacyRecordExplanation = async (
-    messageId: string,
-    targetDepth: SkimExplanationDepth,
-    targetStyle: SkimExplanationStyle,
-  ) => {
-    if (
-      isExplanationBusy
-      || studyStyle !== 'records'
-      || !canRewriteSkimExplanation(stage, studyStyle, Boolean(activeRecordCard))
-      || !activeRecordCard
-    ) return;
-    const messageIndex = messages.findIndex((message, index) => getStableMessageId(message, index) === messageId);
-    const sourceMessage = messageIndex >= 0 ? messages[messageIndex] : null;
-    if (!sourceMessage || !isLegacyRecordExplanationCandidate(sourceMessage)) return;
-    const content = pdfDataUrl || fullText;
-    if (!content) {
-      setVariantErrors((previous) => ({ ...previous, [messageId]: '原 PDF 尚未就绪，暂时不能生成另一个讲法。' }));
-      return;
-    }
-
-    const requestScope = understandingScope;
-    const abortController = new AbortController();
-    variantAbortControllerRef.current = abortController;
-    setVariantLoadingMessageId(messageId);
-    setVariantErrors((previous) => {
-      const next = { ...previous };
-      delete next[messageId];
-      return next;
-    });
-    try {
-      const draft = await generateLegacyRecordExplanationVariant({
-        readingModel,
-        docContent: content,
-        contentType: skimContentType,
-        legacyMessageMarkdown: sourceMessage.text,
-        targetDepth,
-        targetStyle,
-        pageStart: activeRecordCard.pageStart,
-        pageEnd: activeRecordCard.pageEnd,
-        recordTitle: activeRecordCard.title,
-        abortSignal: abortController.signal,
-      });
-      if (abortController.signal.aborted || requestScope !== understandingScopeRef.current) return;
-      const normalizedDraft = {
-        ...draft,
-        messageMarkdown: normalizeGeneratedLineBreaks(draft.messageMarkdown),
-      };
-      setMessages((previous) => previous.map((message, index) => {
-        if (
-          getStableMessageId(message, index) !== messageId
-          || !isLegacyRecordExplanationCandidate(message)
-        ) return message;
-        return {
-          ...message,
-          skimExplanation: createSkimExplanationStateFromLegacyMessage(
-            message.text,
-            normalizedDraft,
-            targetDepth,
-            targetStyle,
-            Date.now(),
-            message.readingMedia,
-            readingModel,
-          ),
-        };
-      }));
-    } catch (error) {
-      if (abortController.signal.aborted || requestScope !== understandingScopeRef.current) return;
-      const isAbort = error instanceof DOMException && error.name === 'AbortError'
-        || (typeof error === 'object' && error !== null && 'name' in error && (error as { name: string }).name === 'AbortError');
-      if (!isAbort) {
-        console.error(error);
-        setVariantErrors((previous) => ({
-          ...previous,
-          [messageId]: readingFailureMessage(error, '这条旧分段讲解暂时没有建立好内容骨架。原消息不受影响，可以重试。'),
-        }));
-      }
-    } finally {
-      if (variantAbortControllerRef.current === abortController) {
-        variantAbortControllerRef.current = null;
-      }
-      if (requestScope === understandingScopeRef.current) setVariantLoadingMessageId((current) => current === messageId ? null : current);
-    }
-  };
-
-  const handleGenerateExplanationVariant = async (
-    messageId: string,
-    targetDepth: SkimExplanationDepth,
-    targetStyle: SkimExplanationStyle,
-  ) => {
-    if (
-      isExplanationBusy
-      || !canRewriteSkimExplanation(stage, studyStyle, Boolean(activeRecordCard))
-    ) return;
-    const targetKey = getSkimExplanationVariantKey(targetDepth, targetStyle);
-    const messageIndex = messages.findIndex((message, index) => getStableMessageId(message, index) === messageId);
-    const sourceMessage = messageIndex >= 0 ? messages[messageIndex] : null;
-    const explanation = sourceMessage?.skimExplanation;
-    if (!explanation) return;
-    if (explanation.variants[targetKey]) {
-      handleSelectExplanationVariant(messageId, targetKey);
-      return;
-    }
-    const content = pdfDataUrl || fullText;
-    if (!content) {
-      setVariantErrors((previous) => ({ ...previous, [messageId]: '原 PDF 尚未就绪，暂时不能生成另一个讲法。' }));
-      return;
-    }
-
-    const requestScope = understandingScope;
-    const abortController = new AbortController();
-    variantAbortControllerRef.current = abortController;
-    setVariantLoadingMessageId(messageId);
-    setVariantErrors((previous) => {
-      const next = { ...previous };
-      delete next[messageId];
-      return next;
-    });
-    try {
-      const explanationPageBounds = resolveSkimExplanationPageBounds(
-        configuredRangeStart,
-        configuredRangeEnd,
-        studyStyle === 'records' ? activeRecordCard : null,
-      );
-      const draft = await generateContinuousLectureVariant({
-        readingModel,
-        docContent: content,
-        contentType: skimContentType,
-        explanation,
-        targetDepth,
-        targetStyle,
-        pageStart: explanationPageBounds.pageStart,
-        pageEnd: explanationPageBounds.pageEnd,
-        ...(studyStyle === 'records' && activeRecordCard ? {
-          recordScope: {
-            title: activeRecordCard.title,
-            pageStart: activeRecordCard.pageStart,
-            pageEnd: activeRecordCard.pageEnd,
-          },
-        } : {}),
-        abortSignal: abortController.signal,
-      });
-      if (abortController.signal.aborted || requestScope !== understandingScopeRef.current) return;
-      setMessages((previous) => previous.map((message, index) => {
-        if (getStableMessageId(message, index) !== messageId || !message.skimExplanation) return message;
-        const current = message.skimExplanation;
-        const normalizedMarkdown = normalizeGeneratedLineBreaks(draft.messageMarkdown);
-        const pageRefs = Array.from(new Set(draft.pageRefs)).sort((a, b) => a - b);
-        return {
-          ...message,
-          skimExplanation: {
-            ...current,
-            activeVariantKey: targetKey,
-            sourcePageRefs: Array.from(new Set([...current.sourcePageRefs, ...pageRefs])).sort((a, b) => a - b),
-            variants: {
-              ...current.variants,
-              [targetKey]: {
-                readingModel,
-                key: targetKey,
-                depth: targetDepth,
-                style: targetStyle,
-                messageMarkdown: normalizedMarkdown,
-                ...(draft.readingMedia ? { readingMedia: draft.readingMedia } : {}),
-                coveredSpineItemIds: draft.coveredSpineItemIds,
-                deferredSpineItemIds: draft.deferredSpineItemIds,
-                pageRefs,
-                createdAt: Date.now(),
-              },
-            },
-          },
-        };
-      }));
-    } catch (error) {
-      if (abortController.signal.aborted || requestScope !== understandingScopeRef.current) return;
-      const isAbort = error instanceof DOMException && error.name === 'AbortError'
-        || (typeof error === 'object' && error !== null && 'name' in error && (error as { name: string }).name === 'AbortError');
-      if (!isAbort) {
-        console.error(error);
-        setVariantErrors((previous) => ({
-          ...previous,
-          [messageId]: readingFailureMessage(error, '这个版本没有通过内容或页码校验。原版本仍然保留，可以重试。'),
-        }));
-      }
-    } finally {
-      if (variantAbortControllerRef.current === abortController) {
-        variantAbortControllerRef.current = null;
-      }
-      if (requestScope === understandingScopeRef.current) setVariantLoadingMessageId((current) => current === messageId ? null : current);
-    }
   };
 
   useEffect(() => {
@@ -2724,14 +2518,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               {isGeneratingRoute ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               重新规划分段
             </button>
-            <button
-              type="button"
-              onClick={() => onStudyStyleChange('continuous')}
-              disabled={isGeneratingRoute || isChatLoading}
-              className="rounded-md bg-slate-900 px-4 py-3 text-sm font-black text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              切回整段式学习
-            </button>
           </div>
         </div>
       </div>
@@ -2785,20 +2571,27 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                 </button>
               </div>
             )}
-            <label className="reader-model-picker">
+            <div className="reader-model-picker">
               <span>{localizeText('本轮模型', 'Model for this turn', language)}</span>
-              <select value={readingModel} disabled={isExplanationBusy} onChange={event => {
+              <select aria-label={localizeText('本轮模型', 'Model for this turn', language)} value={readingModel} disabled={isExplanationBusy} onChange={event => {
                 const next = event.target.value;
                 if (!isReadingModel(next)) return;
                 setReadingModel(next);
                 try { localStorage.setItem('classskip-reading-model', next); } catch { /* Session-only selection. */ }
               }}>
-                {Object.entries(readingModels).map(([id, label]) => <option key={id} value={id}>{label}{
-                  id === 'anthropic/claude-sonnet-4.6' ? localizeText('（需网关付费额度）', ' (paid gateway credits)', language)
-                  : id === 'deepseek/deepseek-v3.1' ? localizeText('（文字）', ' (text)', language) : ''
-                }</option>)}
+                <option value={defaultReadingModel}>{readingModelLabel(defaultReadingModel)} · {localizeText('内置', 'Built-in', language)}</option>
+                {Object.entries(readingProviders).map(([provider, name]) => {
+                  const options = models.filter(model => model.id.startsWith(provider + '/'));
+                  return options.length ? <optgroup key={provider} label={name}>
+                    {options.map(model => <option key={model.id} value={model.id}>{model.name}{model.vision || model.pdf ? '' : localizeText('（文字）', ' (text)', language)}</option>)}
+                  </optgroup> : !models.length && <option key={provider} disabled>{name} · {localizeText('需接入 API', 'API required', language)}</option>;
+                })}
               </select>
-            </label>
+              <button type="button" aria-expanded={apiSettingsOpen} onClick={() => setApiSettingsOpen(v => !v)} className="text-xs underline">
+                {localizeText('API 设置', 'API settings', language)}
+              </button>
+            </div>
+            {apiSettingsOpen && <ReadingApiSettings />}
             {/* 隐藏的文件选择器:由"图片"按钮触发 */}
             <input
                 ref={fileInputRef}
@@ -2898,10 +2691,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     <button type="button" disabled={isExplanationBusy} onClick={() => { mobileTools?.close(); setMobileAskOpen(true); }}><MessageCircle size={17}/>{localizeText('问一下', 'Ask a question', language)}</button>
     {skimContentType === 'lecture' && <>
       <button type="button" disabled={isExplanationBusy || !messages.length} onClick={() => { mobileTools?.close(); void handleShowTakeaways(); }}><ListChecks size={17}/>{localizeText('看要点', 'Key points', language)}</button>
-      <div className="mobile-tools-style" role="group" aria-label={localizeText('讲解方式', 'Explanation style', language)}>
-        {(['standard', 'interesting'] as const).map(style => <button type="button" key={style} disabled={isExplanationBusy} aria-pressed={explanationStyle === style}
-          onClick={() => onExplanationStyleChange(style)}>{style === 'standard' ? localizeText('正常讲', 'Standard', language) : localizeText('有意思地讲', 'Interesting', language)}</button>)}
-      </div>
     </>}
     {activeRecordCard && showRecordCompletion && <div className="mobile-tools-completion">{recordCompletion}</div>}
   </>;
@@ -3319,12 +3108,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               </button>
               {readingToolsOpen && <div className="reader-tools-popover" aria-label={localizeText('领读工具', 'Reading tools', language)}>
                 {skimContentType === 'lecture' && (studyStyle === 'continuous' || activeRecordCard) && <>
-                  <p>{localizeText('讲解方式', 'Explanation style', language)}</p>
-                  {(['standard', 'interesting'] as const).map(style => <button key={style} type="button" disabled={isExplanationBusy} aria-pressed={explanationStyle === style}
-                    onClick={() => { onExplanationStyleChange(style); setReadingToolsOpen(false); }}>
-                    {explanationStyle === style && <Check className="h-3.5 w-3.5" />}{localizeText(style === 'interesting' ? '有意思地讲' : '正常讲', style === 'interesting' ? 'Make it interesting' : 'Standard', language)}
-                  </button>)}
-                  <small>{localizeText('只影响之后的新讲解', 'Applies to new explanations', language)}</small>
                   <button type="button" disabled={isExplanationBusy || messages.length === 0} onClick={() => { setReadingToolsOpen(false); void handleShowTakeaways(); }}>
                     {takeawaysLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ListChecks className="h-3.5 w-3.5" />}{localizeText('看要点', 'Key points', language)}
                   </button>
@@ -3355,27 +3138,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             </div>
             {stage === 'reading' && (
               <div className="reader-context-actions">
-                {(studyStyle === 'continuous' || (studyStyle === 'records' && activeRecordCard)) && skimContentType === 'lecture' && (
-                  <div className="flex items-center gap-1 rounded-xl border border-indigo-100 bg-indigo-50/60 p-1" aria-label="讲解方式">
-                    <span className="hidden px-1 text-[10px] font-bold text-indigo-500 xl:inline">讲解方式</span>
-                    {(['standard', 'interesting'] as const).map((style) => (
-                      <button
-                        key={style}
-                        type="button"
-                        onClick={() => onExplanationStyleChange(style)}
-                        disabled={isExplanationBusy}
-                        aria-pressed={explanationStyle === style}
-                        title="只影响之后新生成的讲解，已有消息不会自动改变"
-                        className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${explanationStyle === style
-                          ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-100'
-                          : 'text-slate-500 hover:bg-white/70 hover:text-indigo-600'
-                        }`}
-                      >
-                        {style === 'interesting' ? '有意思地讲' : '正常讲'}
-                      </button>
-                    ))}
-                  </div>
-                )}
                 {activeRecordCard && (
                   <button
                     type="button"
@@ -3622,7 +3384,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                       ? (Object.keys(explanationState.variants) as SkimExplanationVariantKey[])
                           .filter((key) => Boolean(explanationState.variants[key]))
                       : [];
-                    const isThisVariantLoading = variantLoadingMessageId === messageId;
                     const isLegacyRecordExplanation = Boolean(
                       studyStyle === 'records'
                       && activeRecordCard
@@ -3647,14 +3408,13 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                         }`}
                         >
                             {msg.role === 'model' && <span className="reading-reply-bookmark" aria-hidden="true" />}
-                            {msg.role === 'model' && <div className="reader-message-label"><span>{msg.skimReadingFormal ? localizeText('主线领读', 'Guided reading', language) : localizeText('AI 回复', 'AI reply', language)}{isReadingModel(displayedModel) && ' · ' + readingModels[displayedModel]}</span><span aria-hidden="true" /></div>}
+                            {msg.role === 'model' && <div className="reader-message-label"><span>{msg.skimReadingFormal ? localizeText('主线领读', 'Guided reading', language) : localizeText('AI 回复', 'AI reply', language)}{isReadingModel(displayedModel) && ' · ' + readingModelLabel(displayedModel)}</span><span aria-hidden="true" /></div>}
                             {msg.role === 'user' && stage !== 'diagnosis' && stage !== 'quiz' && (
                                 <button
                                     type="button"
                                     title="编辑并重发"
                                     aria-label="编辑并重发"
                                     onClick={() => handleEditUserMessageAtIndex(idx)}
-                                    disabled={variantLoadingMessageId !== null}
                                     className="absolute top-1.5 right-1.5 z-10 rounded-md bg-indigo-700/90 p-1.5 text-white opacity-0 shadow-sm transition-opacity hover:bg-indigo-800 group-hover:opacity-100 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-white/60 min-h-[32px] min-w-[32px] flex items-center justify-center"
                                 >
                                     <PencilLine className="w-3.5 h-3.5" aria-hidden />
@@ -3669,7 +3429,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                 />
                             ))}
                             {explanationState && activeExplanationVariant && availableVariantKeys.length > 1 && (
-                              <div className="mb-3 flex flex-wrap gap-1.5 border-b border-indigo-100 pb-2">
+                              <details className="mb-3 border-b border-stone-200 pb-2">
+                                <summary className="cursor-pointer text-xs">{localizeText('已保存的版本', 'Saved versions', language)}</summary>
                                 {availableVariantKeys.map((key) => (
                                   <button
                                     key={key}
@@ -3685,7 +3446,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                     {SKIM_VARIANT_LABELS[key]}
                                   </button>
                                 ))}
-                              </div>
+                              </details>
                             )}
                             <div className="passage-anchor">
                             <div className="reader-message-body" data-preserve-language="true"
@@ -3740,19 +3501,6 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                             {!mobile && explanationState && activeExplanationVariant && (
                               <div className="mt-3 border-t border-stone-200 pt-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleGenerateExplanationVariant(
-                                      messageId,
-                                      'normal',
-                                      activeExplanationVariant.style === 'standard' ? 'interesting' : 'standard',
-                                    )}
-                                    disabled={isExplanationBusy}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-violet-700 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
-                                  >
-                                    <Lightbulb className="h-3 w-3" />
-                                    {activeExplanationVariant.style === 'standard' ? '换个有意思的讲法' : '回到正常讲法'}
-                                  </button>
                                   {explanationState.sourcePageRefs.length > 0 && (
                                     <button
                                       type="button"
@@ -3763,29 +3511,12 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                       原文{formatSkimPageRefs(explanationState.sourcePageRefs)}
                                     </button>
                                   )}
-                                  {isThisVariantLoading && (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-500">
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />正在连接同一条主线…
-                                    </span>
-                                  )}
                                 </div>
-                                {variantErrors[messageId] && (
-                                  <p className="mb-0 mt-2 text-[11px] font-medium text-rose-600">{variantErrors[messageId]}</p>
-                                )}
                               </div>
                             )}
                             {!mobile && isLegacyRecordExplanation && activeRecordCard && (
                               <div className="mt-3 border-t border-stone-200 pt-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleBootstrapLegacyRecordExplanation(messageId, 'normal', 'interesting')}
-                                    disabled={isExplanationBusy}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-violet-700 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
-                                  >
-                                    <Lightbulb className="h-3 w-3" />
-                                    换个有意思的讲法
-                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => onJumpToPage?.(activeRecordCard.pageStart)}
@@ -3794,15 +3525,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                   >
                                     原文第 {activeRecordCard.pageStart}{activeRecordCard.pageEnd !== activeRecordCard.pageStart ? `–${activeRecordCard.pageEnd}` : ''} 页
                                   </button>
-                                  {isThisVariantLoading && (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-500">
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />正在连接同一条主线…
-                                    </span>
-                                  )}
                                 </div>
-                                {variantErrors[messageId] && (
-                                  <p className="mb-0 mt-2 text-[11px] font-medium text-rose-600">{variantErrors[messageId]}</p>
-                                )}
                               </div>
                             )}
                             {stage === 'reading' && msg.role === 'model' && !msg.isQuiz && !msg.skimKnowledgeExtraction && !msg.skimKnowledgeExtractionFeedback && displayedText.trim() && (

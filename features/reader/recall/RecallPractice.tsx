@@ -6,7 +6,8 @@ import { watchLibraryMetadata } from '@/services/libraryArchiveService';
 import type { WorkspaceUser } from '@/services/workspaceUser';
 import type { CloudSession } from '@/types';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
-import { defaultReadingModel, isReadingModel, type ReadingModel } from '@/shared/readingModels';
+import { preferredReadingModel } from '@/services/readingConnection';
+import { type ReadingModel } from '@/shared/readingModels';
 import { assessRecall, planQuestions, type LecturePage, type RecallQuestion, type RecallFeedback } from './lectureRecall';
 import './recallPractice.css';
 
@@ -28,10 +29,6 @@ function savedRound(key: string): Round | null {
       typeof i.answer === 'string' && typeof i.question?.prompt === 'string' && Array.isArray(i.question.pages)
       && (!i.feedback || Array.isArray(i.feedback.findings))) ? r : null;
   } catch { return null; }
-}
-function preferredModel() {
-  try { const m = localStorage.getItem('classskip-reading-model'); if (isReadingModel(m)) return m; } catch { /* Use the default. */ }
-  return defaultReadingModel;
 }
 
 export function RecallLibraryEntry({onOpen}: {onOpen:()=>void}) {
@@ -117,7 +114,7 @@ function RecallPractice({scope, section, files = [], model, title, close, librar
   }
   async function prepare() {
     await perform(t('正在对照讲义出题…','Preparing questions from the lecture…'),async signal=>{
-      const options={signal,language,model:model??preferredModel()};
+      const options={signal,language,model:model??preferredReadingModel()};
       const byLecture: RecallQuestion[][]=[];
       if (section) {
         const current=section();
@@ -170,7 +167,7 @@ function RecallPractice({scope, section, files = [], model, title, close, librar
   function submit(answer:string) {
     if (!item) return;
     void perform(t('正在逐句核对原文…','Checking your answer against the original…'),async signal=>{
-      const feedback=await assessRecall(item.question,answer,{model:model??preferredModel(),language,signal});
+      const feedback=await assessRecall(item.question,answer,{model:model??preferredReadingModel(),language,signal});
       signal.throwIfAborted(); patch({answer,feedback});
     });
   }

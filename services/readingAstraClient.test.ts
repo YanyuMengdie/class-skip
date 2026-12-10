@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Type } from '@google/genai';
+import { connectReadingGateway, disconnectReadingGateway } from './readingConnection';
 import { setCurrentAppLanguage } from '@/shared/i18n/appLanguage';
 import { buildReadingAstraRequest, generateReadingContent, readingFailureMessage, READING_ASTRA_TIMEOUT_MS } from './readingAstraClient';
 
@@ -98,12 +99,23 @@ describe('Astra reading client', () => {
     await expect(generateReadingContent(request())).rejects.toThrow('Could not reach the Class Skip AI endpoint');
   });
 
-  it('sends the selected model and the same context together', async () => {
-    const fetcher = vi.fn().mockResolvedValue(Response.json({ text: 'Reply' }));
+  it('only sends a personal model turn after connection and keeps the credential out of the body', async () => {
+    const model = 'alibaba/qwen4-max';
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ models: [{ id: model, name: 'Qwen4 Max', vision: true, pdf: false }] }))
+      .mockResolvedValueOnce(Response.json({ text: 'Reply' }));
     vi.stubGlobal('fetch', fetcher);
-    await generateReadingContent(request(), { readingModel: 'alibaba/qwen3.5-plus' });
-    const [path, options] = fetcher.mock.calls[0];
+    await expect(generateReadingContent(request(), { readingModel: model })).rejects.toMatchObject({ code: 'not_configured' });
+    expect(fetcher).not.toHaveBeenCalled();
+    await connectReadingGateway('test-personal-key');
+    await generateReadingContent(request(), { readingModel: model });
+    const [path, options] = fetcher.mock.calls[1];
     expect(path).toBe('/api/reading/models');
-    expect(JSON.parse(options.body)).toMatchObject({ model: 'alibaba/qwen3.5-plus', messages: buildReadingAstraRequest(request()).messages });
+    expect(options.headers['X-Reading-Gateway-Key']).toBe('test-personal-key');
+    expect(options.body).not.toContain('test-personal-key');
+    expect(JSON.parse(options.body)).toMatchObject({ model, messages: buildReadingAstraRequest(request()).messages });
+    disconnectReadingGateway();
+    await expect(generateReadingContent(request(), { readingModel: model })).rejects.toMatchObject({ code: 'not_configured' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,5 +1,5 @@
-import { getVercelOidcToken } from '@vercel/functions/oidc';
-import { defaultReadingModel, isReadingModel } from '../shared/readingModels.js';
+import type { IncomingMessage } from 'node:http';
+import { defaultReadingModel, isReadingModel, parseReadingCatalog } from '../shared/readingModels.js';
 import { ASTRA_TIMEOUT_MS, ExamAstraError } from './examAstra.js';
 import { parseReadingAstraRequest, readingAstraFormat } from './readingAstra.js';
 import type { ReadingAstraPart } from './readingAstra.js';
@@ -13,6 +13,32 @@ function contentPart(part: ReadingAstraPart) {
     : { type: 'image_url', image_url: { url } };
 }
 
+export function personalReadingKey(req: Pick<IncomingMessage, 'headers'>): string {
+  const key = req.headers['x-reading-gateway-key'];
+  if (typeof key !== 'string' || !/^[!-~]{1,512}$/.test(key)) {
+    throw new ExamAstraError('not_configured', 401, 'Connect a personal AI Gateway key in settings.');
+  }
+  return key;
+}
+
+export async function readingGatewayRequest(key: string, raw: unknown, options: { signal: AbortSignal; fetch?: typeof fetch }) {
+  if (raw && typeof raw === 'object' && 'operation' in raw && raw.operation === 'connect') {
+    const get = options.fetch ?? fetch;
+    const signal = AbortSignal.any([options.signal, AbortSignal.timeout(15000)]);
+    const credits = await get('https://ai-gateway.vercel.sh/v1/credits', {
+      headers: { Authorization: 'Bearer ' + key }, redirect: 'error', signal,
+    });
+    if (!credits.ok) throw new ExamAstraError(credits.status === 401 || credits.status === 403 ? 'unauthorized' : 'unavailable',
+      credits.status, 'Could not verify gateway access.');
+    const response = await get('https://ai-gateway.vercel.sh/v1/models', { redirect: 'error', signal });
+    if (!response.ok) throw new ExamAstraError('unavailable', 502, 'Could not load the model catalog.');
+    const models = parseReadingCatalog((await response.json()).data);
+    if (!models.length) throw new ExamAstraError('unavailable', 502, 'No reading models in the catalog.');
+    return { models };
+  }
+  return requestReadingModel(key, raw, options);
+}
+
 export async function requestReadingModel(gatewayKey: string, raw: unknown,
   options: { signal?: AbortSignal; fetch?: typeof fetch } = {}) {
   if (!raw || typeof raw !== 'object' || !('model' in raw)) throw new ExamAstraError('invalid_request', 400, 'Missing model.');
@@ -20,8 +46,7 @@ export async function requestReadingModel(gatewayKey: string, raw: unknown,
   if (!isReadingModel(model) || model === defaultReadingModel) throw new ExamAstraError('invalid_request', 400, 'Unknown model.');
   const request = parseReadingAstraRequest(body);
   const format = request.schema === undefined ? undefined : readingAstraFormat(request.schema);
-  const token = gatewayKey || (process.env.VERCEL ? await getVercelOidcToken().catch(() => '') : '');
-  if (!token) throw new ExamAstraError('not_configured', 503, 'Reading model credentials missing.');
+  if (!gatewayKey) throw new ExamAstraError('not_configured', 401, 'Reading model credentials missing.');
 
   // Some providers support JSON via instructions only. Preserve the same schema and app validation for all.
   const instructions = format ? request.instructions + '\nReturn only one JSON object matching this schema:\n' + JSON.stringify(format.schema) : request.instructions;
@@ -35,11 +60,11 @@ export async function requestReadingModel(gatewayKey: string, raw: unknown,
   const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
   try {
     const response = await (options.fetch ?? fetch)('https://ai-gateway.vercel.sh/v1/chat/completions', {
-      method: 'POST', signal, redirect: 'error', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      method: 'POST', signal, redirect: 'error', headers: { Authorization: 'Bearer ' + gatewayKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
         messages: [{ role: 'system', content: instructions }, ...messages],
-        ...(format && model !== 'anthropic/claude-sonnet-4.6' ? { response_format: { type: 'json_object' } } : {}),
+        ...(format && !model.startsWith('anthropic/') ? { response_format: { type: 'json_object' } } : {}),
         max_tokens: request.maxOutputTokens,
       }),
     });
