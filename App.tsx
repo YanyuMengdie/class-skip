@@ -1933,10 +1933,10 @@ const App: React.FC = () => {
     }
   };
 
-  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const openStudyFile = async (file?: File) => {
     if (quickStudyLock.current) return;
     setQuickStudyId(null); setQuickStudyAutoStart(null);
-    const file = event.target.files?.[0]; if (!file) return; setIsProcessingFile(true);
+    if (!file) return; setIsProcessingFile(true);
     setIsOpeningStudyFile(true);
     setCurrentSessionId(null); // A failed new upload must never save into the previously open file.
     setStorageError(''); setStorageConflict(false);
@@ -1961,6 +1961,20 @@ const App: React.FC = () => {
       setIsProcessingFile(false);
     }
   };
+
+  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => openStudyFile(event.target.files?.[0]);
+  useEffect(() => {
+    const receive = (event: Event) => {
+      const file = (event as CustomEvent<File>).detail;
+      if (authLoading || !user || isProcessingFile || !file || file.type !== 'application/pdf') return;
+      event.preventDefault();
+      setHasStarted(true);
+      setViewMode('skim');
+      void openStudyFile(file);
+    };
+    window.addEventListener('class-skip-read-file', receive);
+    return () => window.removeEventListener('class-skip-read-file', receive);
+  });
 
   const handleRestoreCloudSession = async (session: CloudSession, options?: { initialPage?: number; quickStudy?: boolean }) => {
     if (!user) return;

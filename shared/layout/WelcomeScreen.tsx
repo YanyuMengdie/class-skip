@@ -74,7 +74,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onStart, onReadALi
           </button>
           <div><button onClick={onReadALittle} className="editorial-little-reading">
             <span>{text('读一会儿', 'Read a little')}</span><ArrowRight size={17} />
-          </button><p>{text('不用选，打开就有得看。', 'No choosing. Just open and read.')}</p></div></div>
+          </button><p>{text('不用选，打开就有得看。', 'No choosing. Just open and read.')}</p></div>
+          <button type="button" className="editorial-little-reading" onClick={() => document.dispatchEvent(new Event('class-skip-cat-open'))}>
+            <span>{text('让小猫帮我查', 'Ask the cat to look it up')}</span><ArrowRight size={17} />
+          </button></div>
         </section>
 
         <span className="editorial-welcome-folio" aria-hidden="true">01</span>

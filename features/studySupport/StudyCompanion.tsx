@@ -165,6 +165,7 @@ export function StudyCompanion() {
         <header className="companion-head"><div><h2 id="companion-title">{titles[view]}</h2><p>{paused ? t('现在不用再完成什么。回来不着急。', 'Nothing to finish right now. Take your time.') : t('想求助，或只是想歇一会，都可以。', 'A little help or a little rest. Both are welcome.')}</p></div>
           {!paused && <button className="companion-close" aria-label={t('收起帮助', 'Close help')} onClick={() => setOpen(false)}><X size={18} /></button>}</header>
         {view === 'menu' && <>
+          <button className="companion-option" onClick={() => { setOpen(false); document.dispatchEvent(new Event('class-skip-cat-open')); }}>{t('帮我查课程或找资料', 'Look up coursework or resources')}</button>
           <div className="companion-options">{options.map(({ id, Icon, label }) => <button key={id} className={`companion-option ${id === 'leave' ? 'is-leave' : ''}`} onClick={() => choose(id)}>
             <span className="companion-icon"><Icon size={18} /></span><span>{label}</span><ChevronRight size={15} />
           </button>)}</div>

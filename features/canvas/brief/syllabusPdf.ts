@@ -1,7 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 
-// Use the same PDF.js version and embedded-browser worker convention as the reader.
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 type TextItem = { str: string; transform?: number[]; width?: number; height?: number; hasEOL?: boolean; dir?: string };
@@ -88,6 +87,7 @@ export async function readBriefPdf(file: File, signal?: AbortSignal): Promise<st
   const header = new TextDecoder('ascii').decode(data.subarray(0, Math.min(1024, data.length)));
   if (!/%PDF-\d\.\d/.test(header)) throw new Error('这份文件不是可识别的 PDF，请选择原始 syllabus PDF。');
   const isEmbedded = typeof window !== 'undefined' && window.self !== window.top;
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
   const task = pdfjsLib.getDocument({ data, ...(isEmbedded ? { disableWorker: true as const } : {}) });
   const cancel = () => { void task.destroy().catch(() => {}); };
   signal?.addEventListener('abort', cancel, { once: true });
