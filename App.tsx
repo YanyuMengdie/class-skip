@@ -7,7 +7,7 @@ import { reviewSourceKey, notesToTree } from '@/features/review/lib/reviewNotes'
 import { StudyToolMenu } from '@/features/review/StudyToolMenu';
 import { prepareLectureKnowledge, type PrepareLectureKnowledgeOptions } from '@/features/exam/round/lectureKnowledge';
 
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import { StudyCompanion } from '@/features/studySupport/StudyCompanion';
 import { useStudySupport, useSupportSurface } from '@/features/studySupport/StudySupportContext';
@@ -505,7 +505,7 @@ const App: React.FC = () => {
   }, [activeSkim?.recordDeck, activeSkim?.studyStyle]);
   const skimMessages = activeRecordCard?.messages ?? activeSkim.messages;
   const skimTopHeight = activeSkim.topHeight;
-  const skimFocusMode = activeSkim.focusMode;
+  const [skimFocusMode, setSkimFocusMode] = useState(false);
   const skimStage = activeSkim.stage;
   const quizData = activeSkim.quizData;
   const studyMap = activeSkim.studyMap;
@@ -526,10 +526,6 @@ const App: React.FC = () => {
   );
   const setSkimTopHeight = useCallback<React.Dispatch<React.SetStateAction<number>>>(
     value => updateActiveSkimSession(s => ({ ...s, topHeight: typeof value === 'function' ? (value as (p: number) => number)(s.topHeight) : value })),
-    [updateActiveSkimSession]
-  );
-  const setSkimFocusMode = useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
-    value => updateActiveSkimSession(s => ({ ...s, focusMode: typeof value === 'function' ? (value as (p: boolean) => boolean)(s.focusMode) : value })),
     [updateActiveSkimSession]
   );
   const setSkimStage = useCallback((stage: SkimStage) => updateActiveSkimSession(s => ({ ...s, stage })), [updateActiveSkimSession]);
@@ -1499,7 +1495,7 @@ const App: React.FC = () => {
         // 问答是独立 viewMode、不属于任何文件：落盘时 'tutor' 归一为 'deep'，避免重开文件误入问答
         viewMode: viewMode === 'tutor' ? 'deep' : viewMode,
         skimTopHeight,
-        skimFocusMode,
+        skimFocusMode: false,
         studyMap,
         skimStage,
         quizData,
@@ -1523,7 +1519,7 @@ const App: React.FC = () => {
     await storageService.saveFileState(item);
     setHistoryItems(await storageService.getAllHistory());
 
-  }, [isOpeningStudyFile, isProcessingFile, fileHash, fileName, explanations, chatCache, skimMessages, annotations, notebookData, pageComments, currentIndex, viewMode, skimTopHeight, skimFocusMode, studyMap, skimStage, quizData, skimSessions, activeSkimIndex, isUntouchedSkimMigration, docType, customBackgroundUrl, customAvatarUrl, personaSettings, reviewQuizRounds, reviewFlashCards, flashCardEstimate, pageMarks, studyGuide, savedArtifacts, lsapContentMap, lsapState, examSummaryContentKey]);
+  }, [isOpeningStudyFile, isProcessingFile, fileHash, fileName, explanations, chatCache, skimMessages, annotations, notebookData, pageComments, currentIndex, viewMode, skimTopHeight, studyMap, skimStage, quizData, skimSessions, activeSkimIndex, isUntouchedSkimMigration, docType, customBackgroundUrl, customAvatarUrl, personaSettings, reviewQuizRounds, reviewFlashCards, flashCardEstimate, pageMarks, studyGuide, savedArtifacts, lsapContentMap, lsapState, examSummaryContentKey]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => { void saveCurrentStudyProgress().catch(error => console.warn('Auto-save failed:', error)); }, 2000);
@@ -1541,12 +1537,12 @@ const App: React.FC = () => {
         // 完整阅读快照由分块存储发布；并发版本冲突时保留本机副本，不覆盖云端。
         // 「读旧不毁旧」复用本地同一套抑制：迁移未触碰前不写新字段、只续写旧扁平字段，不改写云端旧记录。
         ...(isUntouchedSkimMigration() ? {} : { skimSessions, activeSkimIndex }),
-        explanations, chatCache, annotations, notebookData, pageComments, skimMessages, viewMode: viewMode === 'tutor' ? 'deep' : viewMode, studyMap: studyMap ? JSON.parse(JSON.stringify(studyMap)) : null, skimStage, quizData, docType, skimTopHeight, skimFocusMode, currentIndex, customAvatarUrl: customAvatarUrl || undefined, customBackgroundUrl: customBackgroundUrl || undefined, personaSettings: personaSettings, reviewQuizRounds, reviewFlashCards, flashCardEstimate, pageMarks, studyGuide, savedArtifacts, lsapContentMap: lsapContentMap ?? undefined, lsapState: lsapState ?? undefined
+        explanations, chatCache, annotations, notebookData, pageComments, skimMessages, viewMode: viewMode === 'tutor' ? 'deep' : viewMode, studyMap: studyMap ? JSON.parse(JSON.stringify(studyMap)) : null, skimStage, quizData, docType, skimTopHeight, skimFocusMode: false, currentIndex, customAvatarUrl: customAvatarUrl || undefined, customBackgroundUrl: customBackgroundUrl || undefined, personaSettings: personaSettings, reviewQuizRounds, reviewFlashCards, flashCardEstimate, pageMarks, studyGuide, savedArtifacts, lsapContentMap: lsapContentMap ?? undefined, lsapState: lsapState ?? undefined
       }, true);
     if (result && result.reconciled) remoteRefreshPending.current = true;
     lastSyncedSave.current = saveWorkspaceProgress;
     } finally { savesInFlight.current -= 1; }
-  }, [saveCurrentStudyProgress, isOpeningStudyFile, isProcessingFile, currentSessionId, user, explanations, chatCache, annotations, skimMessages, notebookData, pageComments, viewMode, studyMap, skimStage, quizData, skimSessions, activeSkimIndex, isUntouchedSkimMigration, docType, skimTopHeight, skimFocusMode, currentIndex, customAvatarUrl, customBackgroundUrl, personaSettings, reviewQuizRounds, reviewFlashCards, flashCardEstimate, pageMarks, studyGuide, savedArtifacts, lsapContentMap, lsapState]);
+  }, [saveCurrentStudyProgress, isOpeningStudyFile, isProcessingFile, currentSessionId, user, explanations, chatCache, annotations, skimMessages, notebookData, pageComments, viewMode, studyMap, skimStage, quizData, skimSessions, activeSkimIndex, isUntouchedSkimMigration, docType, skimTopHeight, currentIndex, customAvatarUrl, customBackgroundUrl, personaSettings, reviewQuizRounds, reviewFlashCards, flashCardEstimate, pageMarks, studyGuide, savedArtifacts, lsapContentMap, lsapState]);
   latestWorkspaceSave.current = saveWorkspaceProgress;
   liveReadingContext.current = { id: currentSessionId, busy: skimActiveLoading || isOpeningStudyFile || isProcessingFile || tutorActiveLoading || isGeneratingAI || isChatLoading };
   const applyRemoteStudy = useRef<(data: Partial<CloudSession>) => void>(() => {});
@@ -1564,7 +1560,7 @@ const App: React.FC = () => {
           selectedModuleIndex: local.recordDeck.selectedModuleIndex,
         } : session.recordDeck;
         return { ...createEmptySkimSession(index + 1), ...session, title: session.title || `领读 ${index + 1}`,
-          ...(local ? { continuousLastPage: local.continuousLastPage, topHeight: local.topHeight, focusMode: local.focusMode } : {}), recordDeck: deck };
+          ...(local ? { continuousLastPage: local.continuousLastPage, topHeight: local.topHeight } : {}), focusMode: false, recordDeck: deck };
       });
       const index = Math.max(0, sessions.findIndex(session => session.id === activeId));
       setSkimSessions(sessions); setActiveSkimIndex(index); activeIdRef.current = sessions[index].id;
@@ -1868,6 +1864,7 @@ const App: React.FC = () => {
           const list: SkimSession[] = stateToRestore.skimSessions.map((s, index) => ({
             ...createEmptySkimSession(index + 1),
             ...s,
+            focusMode: false,
             explanationStyle: s.explanationStyle ?? (s.explanationDepth === 'simple' ? 'interesting' : 'standard'),
             title: s.title?.trim() || `领读 ${index + 1}`,
           }));
@@ -1885,7 +1882,6 @@ const App: React.FC = () => {
             stage: stateToRestore.skimStage || 'diagnosis',
             quizData: stateToRestore.quizData || null,
             topHeight: stateToRestore.skimTopHeight || 60,
-            focusMode: stateToRestore.skimFocusMode ?? false,
           };
           const migratedList = [restoredSkimSession];
           setSkimSessions(migratedList); setActiveSkimIndex(0); activeIdRef.current = restoredSkimSession.id;
@@ -2026,7 +2022,6 @@ const App: React.FC = () => {
         activeSkimIndex: fullData.activeSkimIndex,
         docType: fullData.docType,
         skimTopHeight: fullData.skimTopHeight,
-        skimFocusMode: fullData.skimFocusMode,
         currentIndex: options?.initialPage
           ? Math.max(0, Math.trunc(options.initialPage) - 1)
           : fullData.currentIndex,
@@ -3109,7 +3104,7 @@ const App: React.FC = () => {
       currentIndex,
       viewMode,
       skimTopHeight,
-      skimFocusMode,
+      skimFocusMode: false,
       studyMap,
       skimStage,
       quizData,
@@ -3137,7 +3132,6 @@ const App: React.FC = () => {
     currentIndex,
     viewMode,
     skimTopHeight,
-    skimFocusMode,
     studyMap,
     skimStage,
     quizData,
@@ -4483,6 +4477,12 @@ const App: React.FC = () => {
     && !studioExpandedId
     && !isRecordShelfVisible
     && !(viewMode === 'skim' && activeSkim.studyStyle === 'case');
+
+  // Expansion belongs to this open reading pane. Keep the split ratio when it closes.
+  useLayoutEffect(() => {
+    setSkimFocusMode(false);
+  }, [isSidePanelCollapsed, isImmersive, isReadingWorkspaceLayout, shellMode, appMode, viewMode,
+    fileHash, activeSkim.id, activeRecordCard?.id, skimStage]);
 
   const companionVisible = hasStarted && !authLoading && !isClassroomMode
     && (appMode === 'examWorkspace' || (shellMode === 'study' && !!fileName && slides.length > 0));
