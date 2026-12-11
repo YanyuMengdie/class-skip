@@ -13,7 +13,8 @@ import './recallPractice.css';
 
 type Section = { title: string; focus: string; pages: LecturePage[] };
 type Props = { scope: string; model?: ReadingModel; section?: ()=>Section; files?: CloudSession[] };
-type Item = { question: RecallQuestion; answer: string; hint?: boolean; feedback?: RecallFeedback };
+type Item = { question: RecallQuestion; answer: string; hint?: boolean; feedback?: RecallFeedback;
+  previousAttempt?: { answer: string; feedback: RecallFeedback } };
 type Drill = Item & { id: string };
 type Round = { items: Item[]; index: number; finished: boolean; drills?: Drill[]; activeDrill?: string; lectureIds?: string[] };
 type Dictation = {
@@ -84,6 +85,15 @@ function RecallPractice({scope, section, files = [], model, title, close, librar
   const drill = drills.find(d=>d.id===round?.activeDrill);
   const item = drill ?? round?.items[round.index];
   const locked = !!busy || listening;
+  const allReviewed = round?.items.every(it => !!it.feedback);
+  const answerBox = useRef<HTMLTextAreaElement>(null);
+  const inlinePractice = !!section;
+
+  useEffect(() => {
+    if (!inlinePractice || !item) return;
+    if (dialog.current) dialog.current.scrollTop = 0;
+    answerBox.current?.focus({preventScroll:true});
+  }, [inlinePractice, round?.index, round?.finished, item?.feedback, item?.question]);
 
   useEffect(()=>{
     if (!round) return;
@@ -118,7 +128,15 @@ function RecallPractice({scope, section, files = [], model, title, close, librar
       const byLecture: RecallQuestion[][]=[];
       if (section) {
         const current=section();
-        byLecture.push(await planQuestions(current.title,current.pages,current.focus,options));
+        const previous = round?.items ?? [];
+        const questions = await planQuestions(current.title,current.pages,current.focus,options,
+          previous.map(it => it.question.prompt));
+        signal.throwIfAborted();
+        setRound({
+          items: [...previous, ...questions.map(question => ({question, answer:''}))],
+          index: previous.length, finished: false,
+        });
+        return;
       }
       else {
         const { extractPdfText, fetchFileFromUrl }=await import('@/lib/pdf/pdfUtils');
@@ -168,7 +186,7 @@ function RecallPractice({scope, section, files = [], model, title, close, librar
     if (!item) return;
     void perform(t('正在逐句核对原文…','Checking your answer against the original…'),async signal=>{
       const feedback=await assessRecall(item.question,answer,{model:model??preferredReadingModel(),language,signal});
-      signal.throwIfAborted(); patch({answer,feedback});
+      signal.throwIfAborted(); patch({answer,feedback,previousAttempt:undefined});
     });
   }
   function retryMissed() {
@@ -178,6 +196,22 @@ function RecallPractice({scope, section, files = [], model, title, close, librar
   function openQuestion(index:number) {
     setRound(prev=>prev&&({...prev,index,finished:false,activeDrill:undefined}));
     setShowQueue(false); setChoosing(false); setError('');
+  }
+  function nextQuestion() {
+    if (!round || locked) return;
+    const next = round.items.findIndex((it,i) => i > round.index && !it.feedback);
+    const remaining = next < 0 ? round.items.findIndex(it => !it.feedback) : next;
+    if (remaining >= 0) openQuestion(remaining);
+    else if (section) void prepare();
+    else setRound({...round,finished:true});
+  }
+  function retryAnswer(clear: boolean) {
+    if (!item?.feedback || locked) return;
+    setError('');
+    patch({
+      previousAttempt: {answer:item.answer, feedback:item.feedback},
+      answer: clear ? '' : item.answer, feedback: undefined, hint: false,
+    });
   }
   function openQueue() {setShowQueue(true);setChoosing(false);setError('');}
   function openDrill(id:string) {
@@ -219,21 +253,25 @@ function RecallPractice({scope, section, files = [], model, title, close, librar
         {round.items.map((it,i)=><details key={i} className="recall-summary"><summary>{it.question.lecture} · {it.question.prompt}</summary>
           <p>{it.answer||t('这次没想起来。','Did not recall this time.')}</p>
           {it.feedback?.findings.map((f,j)=><p key={j}><b>{labels[f.kind]}</b> · {f.explanation} <small>p. {f.page}</small></p>)}
-          <button onClick={()=>setRound({...round,index:i,finished:false})}>{t('回看讲评','Review feedback')}</button></details>)}
-        <div className="recall-actions">{section && round.items.some(needsPractice)&&<button onClick={retryMissed}>{t('再练没讲全的题','Retry missed points')}</button>}
+          <button disabled={locked} onClick={()=>openQuestion(i)}>{t('回看讲评','Review feedback')}</button></details>)}
+        <div className="recall-actions">{section && <button disabled={locked} onClick={nextQuestion}>{t('下一题','Next question')}</button>}
+          {section && round.items.some(needsPractice)&&<button disabled={locked} onClick={()=>{setError('');retryMissed();}}>{t('再练没讲全的题','Retry missed points')}</button>}
           {!section && drills.length>0 && <button onClick={openQueue}>{t('练习已保存的漏点','Practice saved points')}</button>}
           {section?<button onClick={close}>{t('回到领读','Back to reading')}</button>:<button onClick={()=>setChoosing(true)}>{t('重新选讲义','Choose lectures')}</button>}</div>
       </> : item && round ? <>
         <small>{item.question.lecture} · {drill?t('漏点重练','Targeted retry'):`${round.index+1} / ${round.items.length}`}</small>
         <h2>{item.question.prompt}</h2>
         {!item.feedback ? <>
-          <label>{t('凭记忆，用自己的话说说。','Recall it in your own words.')}<textarea value={item.answer} disabled={!!busy}
+          <label>{t('凭记忆，用自己的话说说。','Recall it in your own words.')}<textarea ref={answerBox} value={item.answer} disabled={!!busy}
             onChange={e=>patch({answer:e.target.value})} placeholder={t('就像讲给同学听一样…','Explain it to a classmate…')}/></label>
           {item.hint&&<p>{item.question.hint}</p>}
           <div className="recall-actions"><button disabled={!!busy||listening||!item.answer.trim()} onClick={()=>submit(item.answer)}>{t('讲好了，看讲评','Check my explanation')}</button>
             {Speech&&<button disabled={!!busy} aria-pressed={listening} onClick={dictate}>{listening?t('结束口述','Stop dictation'):t('口述输入','Dictate')}</button>}
             {!item.hint&&item.question.hint&&<button disabled={!!busy} onClick={()=>patch({hint:true})}>{t('给我一点提示','Show a hint')}</button>}
-            {!item.answer.trim()&&<button disabled={!!busy||listening} onClick={()=>submit('')}>{t('想不起来','I can’t recall')}</button>}</div>
+            {!item.answer.trim()&&<button disabled={locked} onClick={()=>submit('')}>{t('想不起来','I can’t recall')}</button>}
+            {item.previousAttempt && <button disabled={locked} onClick={()=>{
+              setError(''); patch({...item.previousAttempt,previousAttempt:undefined,hint:false});
+            }}>{t('返回上次讲评','Back to feedback')}</button>}</div>
         </> : <>
           <h3>{t('我的复述','My answer')}</h3><blockquote>{item.answer||t('这次没想起来。','Did not recall this time.')}</blockquote>
           {item.feedback.findings.map((f,i)=>{
@@ -247,12 +285,17 @@ function RecallPractice({scope, section, files = [], model, title, close, librar
               <RotateCcw size={14}/>{drills.some(d=>d.id===id)?t('已加入重练','Saved for retry'):t('加入重练','Save for retry')}</button>}
           </section>})}
           {item.feedback.followUp&&<p><b>{t('再试着讲一句','One follow-up')}</b><br/>{item.feedback.followUp}</p>}
-          <div className="recall-actions"><button onClick={()=>patch(drill?{answer:'',feedback:undefined,hint:false}:{feedback:undefined})}>{drill?t('再凭记忆说一次','Try again from memory'):t('修改复述，再核对','Revise and check again')}</button>
-            {drill?<button onClick={openQueue}>{t('返回待重练','Back to retry list')}</button>:<button onClick={()=>{
-              const next=round.items.findIndex((it,i)=>i>round.index&&!it.feedback);
-              const remaining=next<0?round.items.findIndex(it=>!it.feedback):next;
-              if(remaining>=0) openQuestion(remaining); else setRound({...round,finished:true});
-            }}>{round.items.every(it=>it.feedback)?t('看本轮回顾','Finish and review'):t('下一题','Next question')}</button>}</div>
+          <div className="recall-actions">
+            {section ? <>
+              <button disabled={locked} onClick={nextQuestion}>{t('下一题','Next question')}</button>
+              <button disabled={locked} onClick={()=>retryAnswer(true)}>{t('再说一次','Try again')}</button>
+              {item.answer.trim() && <button disabled={locked} onClick={()=>retryAnswer(false)}>{t('修改原回答','Edit my answer')}</button>}
+              {allReviewed && <button disabled={locked} onClick={()=>{setError('');setRound({...round,finished:true});}}>{t('看本轮回顾','Finish and review')}</button>}
+            </> : <>
+              <button onClick={()=>patch(drill?{answer:'',feedback:undefined,hint:false}:{feedback:undefined})}>{drill?t('再凭记忆说一次','Try again from memory'):t('修改复述，再核对','Revise and check again')}</button>
+              {drill?<button onClick={openQueue}>{t('返回待重练','Back to retry list')}</button>:<button onClick={nextQuestion}>{allReviewed?t('看本轮回顾','Finish and review'):t('下一题','Next question')}</button>}
+            </>}
+          </div>
         </>}
       </> : !busy && <button onClick={prepare}>{t('重新读取讲义','Read lecture again')}</button>}
       {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}

@@ -19,6 +19,24 @@ describe('source-grounded lecture recall',()=>{
     generate.mockResolvedValue({text:JSON.stringify({questions:[{...question,evidence:[{page:15,sourceQuote:'correct responses took longer'}]}]})});
     await expect(planQuestions('Attention',pages,'',options)).rejects.toThrow(/verified/);
   });
+  it('keeps up to three distinct questions for one guided excerpt',async()=>{
+    const evidence = [{page:12,sourceQuote:'correct responses took longer'}];
+    const prompts = ['What changed?', 'What changed？', 'Under what conditions?', 'Which responses?', 'Extra?'];
+    generate.mockResolvedValue({text:JSON.stringify({questions:prompts.map(prompt=>({prompt,hint:'',evidence}))})});
+    const batch = await planQuestions('Attention',pages,'a guided excerpt',options);
+    expect(batch.map(q=>q.prompt)).toEqual([prompts[0],prompts[2],prompts[3]]);
+  });
+  it('continues a saved single-question round without repeating the previous prompt',async()=>{
+    const evidence = [{page:12,sourceQuote:'correct responses took longer'}];
+    const repeated = {...question,evidence};
+    const fresh = {...repeated,prompt:'Which responses were timed?'};
+    generate.mockResolvedValueOnce({text:JSON.stringify({questions:[repeated,fresh]})});
+    const batch = await planQuestions('Attention',pages,'excerpt',options,[question.prompt]);
+    expect(JSON.parse(String(generate.mock.calls[0][0].contents)).previousPrompts).toEqual([question.prompt]);
+    expect(batch.map(q=>q.prompt)).toEqual([fresh.prompt]);
+    generate.mockResolvedValueOnce({text:JSON.stringify({questions:[repeated]})});
+    await expect(planQuestions('Attention',pages,'excerpt',options,[question.prompt])).rejects.toThrow(/No new question/);
+  });
   it('grades freely written text against the actual lecture with the selected model',async()=>{
     generate.mockResolvedValue({text:JSON.stringify(feedback)});
     expect(await assessRecall(question,answer,options)).toEqual(feedback);

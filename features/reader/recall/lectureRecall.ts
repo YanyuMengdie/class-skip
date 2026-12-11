@@ -38,22 +38,36 @@ async function ask(instructions: string, input: unknown, schema: Schema, options
   try { return JSON.parse(result.text); } catch { return failed(options.language === 'en'); }
 }
 
-export async function planQuestions(lecture: string, pages: LecturePage[], focus: string, options: Options): Promise<RecallQuestion[]> {
+export async function planQuestions(lecture: string, pages: LecturePage[], focus: string, options: Options, previousPrompts: string[] = []): Promise<RecallQuestion[]> {
   const en = options.language === 'en';
   const readable = pages.filter(p => p.text.trim() && p.text !== 'Image Upload - No Text Layer');
   if (!readable.length) throw new Error(en ? 'No readable lecture text on these pages. Use a PDF with a text layer.' : '这些讲义页没有可核对的文字。请使用带文字层的 PDF。');
   const result = await ask(
-    (focus ? 'Create one short teach-back question about the specific guided reading excerpt. Use the excerpt only to select the topic. '
+    (focus ? 'Create three distinct short teach-back questions about the specific guided reading excerpt when supported. Use the excerpt only to select the topic. Test one point at a time, varying the concept, comparison or application. '
       : 'Create up to three distinct open recall questions. Each tests exactly one learning point. Split a study design, result, and limitation into separate questions where the evidence allows. Never combine multiple tasks in one question. If there is no experiment, ask about actual concepts or comparisons. ') +
+    (previousPrompts.length ? 'Avoid repeating or paraphrasing previousPrompts. Return no questions if there is no new supported angle. ' : '') +
     'Give each prompt a short topic title for navigation without revealing the answer. ' +
     'Only use information directly supported by the numbered lecture pages. Return fewer questions if needed, or an empty list if no supported question fits. No invented studies. Do not reveal the answer in the question or hint. For each question select all pages needed to assess a full answer and one exact, contiguous supporting quotation per selected page.',
-    { lecture, pages: readable, guidedExcerpt: focus }, questionSchema, options);
-  if (!Array.isArray(result?.questions) || !result.questions.length) throw new Error(en ? 'No question with enough source evidence was found.' : '在这一段讲义里没有找到依据充足的题目。');
-  return result.questions.slice(0,focus ? 1 : 3).map((q: {title?:string; prompt:string; hint:string; evidence:{page:number;sourceQuote:string}[]}) => {
+    { lecture, pages: readable, guidedExcerpt: focus, previousPrompts }, questionSchema, options);
+  if (!Array.isArray(result?.questions)) failed(en);
+  const promptKey = (prompt: string) => normalized(prompt).toLowerCase().replace(/[?？。!！.]+$/u, '');
+  const seen = new Set(previousPrompts.map(promptKey));
+  const questions: RecallQuestion[] = [];
+  for (const q of result.questions) {
     if (!q || !nonempty(q.prompt) || typeof q.hint !== 'string' || !Array.isArray(q.evidence) || !q.evidence.length) failed(en);
-    const cited = q.evidence.map(e => sourcePage(readable,e?.page,e?.sourceQuote,en));
-    return {title:nonempty(q.title) ? q.title : undefined,prompt:q.prompt, hint:q.hint, lecture, pages:[...new Set(cited)]};
-  });
+    const key = promptKey(q.prompt);
+    if (seen.has(key)) continue;
+    const evidence: {page:number; sourceQuote:string}[] = q.evidence;
+    const cited = evidence.map(e => sourcePage(readable,e?.page,e?.sourceQuote,en));
+    questions.push({title:nonempty(q.title) ? q.title : undefined,prompt:q.prompt, hint:q.hint, lecture, pages:[...new Set(cited)]});
+    seen.add(key);
+    if (questions.length === 3) break;
+  }
+  if (!questions.length) {
+    if (previousPrompts.length) throw new Error(en ? 'No new question could be verified for this passage. Try again or review your answers.' : '这次没找到有讲义依据的新题，可以再试一次或回顾本轮。');
+    throw new Error(en ? 'No question with enough source evidence was found.' : '在这一段讲义里没有找到依据充足的题目。');
+  }
+  return questions;
 }
 
 export function validateFeedback(value: RecallFeedback, question: RecallQuestion, answer: string, en: boolean): RecallFeedback {
