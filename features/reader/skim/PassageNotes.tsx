@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, ChevronDown, Send } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
+import { PassageReply } from './PassageReply';
 import type { PassageNote } from '@/types';
 import { generateReadingContent } from '@/services/readingAstraClient';
 import type { ReadingModel } from '@/shared/readingModels';
@@ -167,7 +167,7 @@ export function PassageDialog({ note, number, point, english, busy, error, onClo
     <blockquote data-preserve-language="true">{note.quote}</blockquote>
     <div className="passage-log" ref={log} role="log" aria-live="polite">
       {note.turns.map((turn, i) => <div key={i} className={'passage-'+turn.role} data-preserve-language="true">
-        {turn.role === 'user' ? turn.text : <ReactMarkdown skipHtml>{turn.text}</ReactMarkdown>}</div>)}
+        {turn.role === 'user' ? turn.text : <PassageReply text={turn.text} />}</div>)}
       {busy && <p role="status">{english ? 'Writing an explanation…' : '正在讲解…'}</p>}
       {error && <p role="alert">{error}</p>}
       {pending && !busy && <button type="button" onClick={() => onSend()}>{english ? 'Resume explanation' : '继续生成讲解'}</button>}
