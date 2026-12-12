@@ -43,7 +43,9 @@ import { LittleReadingPage } from '@/features/littleReading/LittleReadingPage';
 import { RecallLibraryPage } from '@/features/reader/recall/RecallPractice';
 import { prepareRecentLectures } from '@/services/littleReadingService';
 import { DashboardScreen } from '@/shared/layout/DashboardScreen';
-import { QuizReviewPanel } from '@/features/review/tools/QuizReviewPanel';
+import { PracticePanel, SectionPractice, type Target } from '@/features/review/practice/PracticePanel';
+import { usePractice, librarySources } from '@/features/review/practice/store';
+import type { Question, Source } from '@/features/review/practice/model';
 import { FlashCardReviewPanel } from '@/features/review/tools/FlashCardReviewPanel';
 import { PageMarkPanel } from '@/features/reader/marks/PageMarkPanel';
 import { StudyGuidePanel } from '@/features/review/tools/StudyGuidePanel';
@@ -919,6 +921,19 @@ const App: React.FC = () => {
   const [examTrapsPanelOpen, setExamTrapsPanelOpen] = useState(false);
   const [terminologyPanelOpen, setTerminologyPanelOpen] = useState(false);
   const [trapListPanelOpen, setTrapListPanelOpen] = useState(false);
+  const [legacyOpen,setLegacyOpen] = useState(false);
+  const practice = usePractice(user);
+  const [practiceTarget,setPracticeTarget] = useState<Target | null>(null);
+  const [practiceSessions,setPracticeSessions] = useState<CloudSession[]>([]);
+  const [practiceJump,setPracticeJump] = useState<Question | null>(null);
+  const practiceId = currentSessionId || fileHash || '';
+  const lectureMistakes = practice.count(practiceId);
+  const renderPractice = (card:SkimRecordCardState) => practiceId ?
+    <SectionPractice store={practice} id={practiceId} card={card} open={setPracticeTarget}/> : null;
+  useEffect(()=>{
+    setPracticeTarget(null); setPracticeSessions([]); setPracticeJump(null);
+    setLegacyOpen(false); setTrapListPanelOpen(false); setReviewPanel(null);
+  },[user.uid]);
   const [trickyProfessorPanelOpen, setTrickyProfessorPanelOpen] = useState(false);
   const [mindMapPanelOpen, setMindMapPanelOpen] = useState(false);
   const [examPredictionPanelOpen, setExamPredictionPanelOpen] = useState(false);
@@ -931,6 +946,7 @@ const App: React.FC = () => {
   const [reviewWorkspaceMode, setReviewWorkspaceMode] = useState<'home' | 'lectureChoice' | 'moduleReview' | 'lecture' | 'exam' | 'cram'>('home');
   const [reviewEntryPickLecture, setReviewEntryPickLecture] = useState(false);
   const [lectureReviewMaterial, setLectureReviewMaterial] = useState<ExamMaterialLink | null>(null);
+  const reviewLectureId = lectureReviewMaterial?.cloudSessionId || lectureReviewMaterial?.fileHash;
   const standaloneMaterial = reviewWorkspaceMode === 'lecture' && lectureReviewMaterial?.userId === user?.uid ? lectureReviewMaterial : null;
   // Existing engine keys accept a review scope. Standalone scopes never create an exam.
   const activeExamId = reviewWorkspaceMode === 'lecture' ? standaloneMaterial?.examId ?? null : reviewWorkspaceMode === 'exam' ? selectedExamId : null;
@@ -2117,6 +2133,7 @@ const App: React.FC = () => {
 
   const handleStartCombinedReview = async (sessions: CloudSession[]) => {
     if (!user || sessions.length < 1) return;
+    setPracticeSessions(sessions);
     setIsCombinedReviewLoading(true);
     setCombinedReviewContent(null);
     setCombinedReviewFileName(null);
@@ -2144,6 +2161,7 @@ const App: React.FC = () => {
 
   const handleStartReview = async (sessions: CloudSession[] | null, type: ReviewType) => {
     setReviewPageOpen(false);
+    setPracticeSessions(sessions ?? []);
     if (type === 'trapList') { setTrapListPanelOpen(true); return; }
     if (sessions?.length === 1 && sessions[0].id === currentSessionId && (pdfDataUrl || fullPdfText)) sessions = null;
     if (sessions === null) {
@@ -2236,6 +2254,7 @@ const App: React.FC = () => {
   };
 
   const clearCombinedReview = () => {
+    setPracticeSessions([]);
     setCombinedReviewContent(null);
     setCombinedReviewFileName(null);
     setCombinedReviewFileNames(null);
@@ -4264,7 +4283,7 @@ const App: React.FC = () => {
         : uiText('正在同步云端领读记录…', 'Syncing cloud reading records…')}</div>}
       <div className="flex-1 min-h-0">
         <fieldset disabled={remoteReadingBusy || refreshingReading || recoveryBusy} className="h-full min-w-0 border-0 m-0 p-0">
-        {!(quickStudyBusy && isOpeningStudyFile) && <SkimPanel
+        {!(quickStudyBusy && isOpeningStudyFile) && <SkimPanel renderPractice={renderPractice}
           lectureName={fileName}
           mobile={isMobileReader}
           pdfPanelPercent={readingPdfPercent}
@@ -4552,6 +4571,66 @@ const App: React.FC = () => {
     window.history.replaceState(window.history.state, '', url);
     setRecallOpen(false);
   };
+  useEffect(()=>{
+    if (!practiceJump || practiceJump.docId!==practiceId || isProcessingFile || isOpeningStudyFile || !slides.length) return;
+    const match = Object.values(activeSkim.recordDeck?.cards ?? {}).find(c=>practiceJump.page>=c.pageStart && practiceJump.page<=c.pageEnd);
+    if (match) handleOpenSkimRecord(match.id);
+    setCurrentIndex(practiceJump.page-1);
+    if (isMobileReader) setMobileSourcePage(practiceJump.page);
+    setSkimFocusMode(false); setIsSidePanelCollapsed(false);
+    setViewMode(match || isMobileReader ? 'skim':'deep');
+    setPracticeJump(null);
+  },[practiceJump,practiceId,isProcessingFile,isOpeningStudyFile,slides.length,activeSkim.recordDeck,handleOpenSkimRecord,isMobileReader]);
+  const closePractice = () => {
+    setPracticeTarget(null); setReviewPanel(null); setTrapListPanelOpen(false); clearCombinedReview();
+  };
+  const target:Target | null = practiceTarget ?? (reviewPanel==='quiz' || trapListPanelOpen ? {
+    view:trapListPanelOpen?'book':'setup',
+    ids:practiceSessions.length ? practiceSessions.map(s=>s.id) : practiceId?[practiceId]:[]
+  }:null);
+  const practiceVisible=!!target;
+  useEffect(()=>{
+    if (practiceVisible) practice.refreshLocalLibrary();
+  },[practiceVisible,user.uid]);
+  const practiceOverlay = (() => {
+    if (legacyOpen) return <TrapListPanel items={trapList} onClose={()=>setLegacyOpen(false)}
+      onRemove={id=>setTrapList(prev=>prev.filter(t=>t.id!==id))}
+      onSaveToStudio={trapList.length && shellMode==='study' ? ()=>addArtifact({
+        id:'artifact-'+crypto.randomUUID(),type:'trapList',title:'陷阱清单 · '+(fileName || '文档'),createdAt:Date.now(),
+        sourceLabel:buildArtifactSourceLabel(combinedReviewFileNames,combinedReviewFileName,fileName),payload:{itemIds:trapList.map(t=>t.id)}
+      }):undefined}/>;
+    if (!target) return null;
+    const sources = new Map<string,Source>(practice.sources.map(s=>[s.id,s]));
+    for (const s of librarySources(practiceSessions)) if (!sources.has(s.id)) sources.set(s.id,s);
+    if (practiceId && fileName && shellMode==='study') sources.set(practiceId,{
+      ...sources.get(practiceId),id:practiceId,name:fileName,pages:pdfPageTexts,
+      file:openedPdfFile.current ?? undefined,cards:Object.values(activeSkim.recordDeck?.cards ?? {})
+    });
+    const inReader = shellMode==='study' && !target.card && (!practiceTarget || target.ids[0]===practiceId);
+    return <PracticePanel key={user.uid} store={practice} sources={[...sources.values()]} target={target} mode={practiceTarget?'standard':quizPracticeKind}
+      legacy={trapList} history={inReader?sourceReviewRounds:[]} onClose={closePractice}
+      onLegacy={()=>{closePractice();setLegacyOpen(true);}}
+      onJump={async q=>{
+        const s=sources.get(q.docId);
+        if (!s) return;
+        closePractice(); setHasStarted(true); setAppMode('study');
+        if (shellMode!=='study' || q.docId!==practiceId) {
+          if (!s.url) return;
+          if (shellMode==='study') await saveCurrentStudyProgress();
+          if (!s.session) return;
+          await handleRestoreCloudSession(s.session,{initialPage:q.page});
+        }
+        setPracticeJump(q);
+      }}
+      onComplete={r=>{
+        if (shellMode!=='study' || (!practiceSessions.length && r.items.some(q=>q.docId!==practiceId))) return;
+        const completed:QuizRound={id:r.id,createdAt:r.createdAt,items:r.items.map(({question,options,correctIndex,explanation})=>({question,options,correctIndex,explanation})),sourceKey:notesSourceKey};
+        setReviewQuizRounds(prev=>[...prev.filter(v=>v.id!==r.id),completed]);
+        addArtifact({id:'artifact-'+r.id,type:'quiz',sourceKey:notesSourceKey,title:'测验 · '+(target.card?.title || combinedReviewFileName || fileName || '文档'),
+          createdAt:Date.now(),sourceLabel:buildArtifactSourceLabel(combinedReviewFileNames,combinedReviewFileName,fileName),
+          payload:{roundIndex:sourceReviewRounds.length,questionCount:r.items.length}});
+      }}/>;
+  })();
   if (!hasStarted && !isMobileReader && !littleReadingOpen && !recallOpen) {
     return <>{deviceSwitch}<WelcomeScreen onReadALittle={openLittleReading} onStart={() => { setHasStarted(true); setDashboardInitialTab('library'); setShellMode('dashboard'); }} /></>;
   }
@@ -4567,15 +4646,15 @@ const App: React.FC = () => {
 
   if (recallOpen) return <RecallLibraryPage key={user.uid} user={user} close={closeRecall}/>;
   if (littleReadingOpen) {
-    return <><LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
+    return <>{practiceOverlay}<LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
       <LittleReadingPage key={`${user.uid}:${appLanguage}`} user={user} onBack={closeLittleReading} onLogin={handleLogin}
         cloudAvailable={isCloudUser(authUser)} onUseCloud={() => setUseLocalWorkspace(false)}
         onSource={(session, page) => { closeLittleReading(); setHasStarted(true); void handleRestoreCloudSession(session, { initialPage: page }); }} />
     </>;
   }
   if (isMobileReader) {
-    return <><LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
-      {shellMode === 'dashboard' ? <MobileLibrary user={user} cloudAvailable={isCloudUser(authUser)} onUseCloud={() => setUseLocalWorkspace(false)} onLogin={handleLogin}
+    return <>{practiceOverlay}<LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
+      {shellMode === 'dashboard' ? <MobileLibrary onMistakes={()=>setPracticeTarget({ids:[],view:'book'})} mistakeCount={practice.count()} user={user} cloudAvailable={isCloudUser(authUser)} onUseCloud={() => setUseLocalWorkspace(false)} onLogin={handleLogin}
         onOpen={session => { setHasStarted(true); void handleRestoreCloudSession(session); }} busy={isOpeningStudyFile || quickStudyBusy}
         onFull={() => void changeReaderDevice()} onOpenRecall={openRecall} onReadALittle={openLittleReading} onQuickStudy={() => { setHasStarted(true); void handleQuickStudy(); }} notice={quickStudyNotice || storageError} />
         : <MobileReader title={fileName || uiText('领读', 'Guided reading')} sessions={skimSessions} activeIndex={activeSkimIndex}
@@ -4596,9 +4675,11 @@ const App: React.FC = () => {
   if (shellMode === 'dashboard' && !(appMode === 'examWorkspace' && user)) {
     return (
       <div className="min-h-screen bg-[#f7f8f6] font-sans">
-        {deviceSwitch}
+        {deviceSwitch}{practiceOverlay}
         <LoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} />
         <DashboardScreen
+          mistakeCount={practice.count}
+          onMistakes={id=>setPracticeTarget({ids:id?[id]:[],view:'book'})}
           onLibraryFileDeleted={id => {
             setStudyCloudSessions(previous => previous.filter(session => session.id !== id));
             if (currentSessionId === id) { setCurrentSessionId(null); setIsSyncing(false); }
@@ -4641,7 +4722,7 @@ const App: React.FC = () => {
 
   return (
     <div className="flex flex-col min-h-screen bg-[#FFFBF7] font-sans">
-      {deviceSwitch}
+      {deviceSwitch}{practiceOverlay}
       {companionVisible && <StudyCompanion key={`${user.uid}:${fileHash ?? ''}:${appMode}:${reviewWorkspaceMode}`} />}
       {isCombinedReviewLoading && (
         <div className="fixed inset-0 z-[180] bg-black/40 flex items-center justify-center">
@@ -4847,8 +4928,9 @@ const App: React.FC = () => {
           onLibrary={() => { setReviewPageOpen(false); setDashboardInitialTab('library'); setShellMode('dashboard'); }}
           onClose={() => setReviewPageOpen(false)}
           onStartReview={handleStartReview}
+          onFocusPractice={()=>{ setReviewPageOpen(false); setPracticeTarget({ids:[practiceId],view:'focus'}); }}
           onRemoveSavedArtifact={removeArtifact}
-          trapCount={trapList.length}
+          trapCount={lectureMistakes}
         />
       )}
 
@@ -4886,7 +4968,7 @@ const App: React.FC = () => {
             <h3 className="text-lg font-bold text-slate-800 mb-2">学习工具</h3>
             <p className="text-sm text-slate-500 mb-4">基于 {combinedReviewFileName} 进行复习</p>
 
-            <StudyToolMenu initialPractice={practiceChooserOpen} trapCount={trapList.length} onSelect={(type) => { setReviewModeChooserOpen(false); openReviewPanelByType(type); }} />
+            <StudyToolMenu initialPractice={practiceChooserOpen} trapCount={lectureMistakes} onSelect={(type) => { setReviewModeChooserOpen(false); openReviewPanelByType(type); }} />
 
             <button onClick={clearCombinedReview} className="mt-4 w-full py-2 text-slate-500 text-sm hover:text-slate-700">取消</button>
           </div>
@@ -4894,42 +4976,6 @@ const App: React.FC = () => {
       )}
 
       {/* 复习：Quiz */}
-      {reviewPanel === 'quiz' && (
-        <QuizReviewPanel
-          onClose={() => { setReviewPanel(null); clearCombinedReview(); }}
-          pdfContent={combinedReviewContent ?? pdfDataUrl ?? fullPdfText}
-          practiceKind={quizPracticeKind}
-          existingRounds={sourceReviewRounds}
-          onSaveRounds={(rounds) => {
-            setReviewQuizRounds(prev => [...prev.filter(r => r.sourceKey ? r.sourceKey !== notesSourceKey : !reviewingCurrentFile), ...rounds.map(r => ({ ...r, sourceKey: notesSourceKey }))]);
-            const sourceName = combinedReviewFileName || fileName || '文档';
-            const lastRound = rounds[rounds.length - 1];
-            addArtifact({
-              id: `artifact-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              type: 'quiz',
-              sourceKey: notesSourceKey,
-              title: `测验 · ${sourceName}`,
-              createdAt: Date.now(),
-              sourceLabel: buildArtifactSourceLabel(combinedReviewFileNames, combinedReviewFileName, fileName),
-              payload: { roundIndex: rounds.length - 1, questionCount: lastRound?.items?.length ?? 0 }
-            });
-          }}
-          onAddToTrap={(data) => {
-            const trap: TrapItem = {
-              id: `trap-${Date.now()}`,
-              question: data.question,
-              options: data.options,
-              correctIndex: data.correctIndex,
-              userSelectedIndex: data.userSelectedIndex,
-              explanation: data.explanation,
-              source: combinedReviewFileName ?? fileName ?? undefined,
-              createdAt: Date.now()
-            };
-            setTrapList(prev => [...prev, trap]);
-          }}
-        />
-      )}
-
       {/* 复习：Flash Card */}
       {reviewPanel === 'flashcard' && (
         <FlashCardReviewPanel
@@ -5153,30 +5199,6 @@ const App: React.FC = () => {
         />
       )}
 
-      {/* 陷阱清单面板 */}
-      {trapListPanelOpen && (
-        <TrapListPanel
-          onClose={() => setTrapListPanelOpen(false)}
-          items={trapList}
-          onRemove={(id) => setTrapList(prev => prev.filter(t => t.id !== id))}
-          onSaveToStudio={
-            trapList.length > 0
-              ? () => {
-                  const sourceName = combinedReviewFileName || fileName || '文档';
-                  addArtifact({
-                    id: `artifact-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                    type: 'trapList',
-                    title: `陷阱清单 · ${sourceName}`,
-                    createdAt: Date.now(),
-                    sourceLabel: buildArtifactSourceLabel(combinedReviewFileNames, combinedReviewFileName, fileName),
-                    payload: { itemIds: trapList.map((t) => t.id) }
-                  });
-                }
-              : undefined
-          }
-        />
-      )}
-
       {/* Study Guide 面板 */}
       {studyGuidePanel && (
         <StudyGuidePanel
@@ -5243,7 +5265,10 @@ const App: React.FC = () => {
           onLibrary={() => { setAppMode('study'); setShellMode('dashboard'); setDashboardInitialTab('library'); }}
         />
       ) : reviewWorkspaceMode === 'lectureChoice' && lectureReviewMaterial ? (
-        <ModuleReviewChoice material={lectureReviewMaterial} onBack={() => setReviewWorkspaceMode('home')}
+        <ModuleReviewChoice material={lectureReviewMaterial}
+          mistakeCount={practice.count(reviewLectureId)}
+          onMistakes={reviewLectureId ? focus=>setPracticeTarget({ids:[reviewLectureId],view:focus?'focus':'book'}) : undefined}
+          onBack={() => setReviewWorkspaceMode('home')}
           onModules={() => setReviewWorkspaceMode('moduleReview')} onPractice={() => setReviewWorkspaceMode('lecture')} />
       ) : reviewWorkspaceMode === 'moduleReview' && lectureReviewMaterial ? (
         <ModuleReviewPage key={`${user.uid}:${lectureReviewMaterial.id}`} userId={user.uid} material={lectureReviewMaterial}
@@ -5382,7 +5407,7 @@ const App: React.FC = () => {
             onOpenFlashCard={() => setReviewPanel('flashcard')}
             onOpenStudyGuide={() => setStudyGuidePanel(true)}
             onOpenTrapList={() => setTrapListPanelOpen(true)}
-            trapCount={trapList.length}
+            trapCount={lectureMistakes}
             pageMarks={pageMarks}
             fileName={fileName}
             user={user}
@@ -5399,7 +5424,7 @@ const App: React.FC = () => {
           >
               <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
                   {isRecordShelfVisible && activeSkim.recordDeck ? (
-                    <SkimRecordShelf
+                    <SkimRecordShelf renderPractice={renderPractice}
                       deck={activeSkim.recordDeck}
                       pageThumbnails={pageThumbnails}
                       onOpenRecord={handleOpenSkimRecord}
@@ -5542,7 +5567,7 @@ const App: React.FC = () => {
 
           {fileName && slides.length > 0 && !isClassroomMode && (
             <div className={`reading-studio-dock ${studioCollapsed ? 'is-collapsed' : 'is-expanded'}`}>
-            <StudioPanel
+            <StudioPanel mistakeCount={lectureMistakes}
               artifacts={savedArtifacts}
               expandedId={studioExpandedId}
               onToggleExpand={setStudioExpandedId}

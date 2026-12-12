@@ -45,6 +45,7 @@ interface ReviewPageProps {
   onClose: () => void;
   onStartReview: (sessions: CloudSession[] | null, type: ReviewType) => void;
   onRemoveSavedArtifact?: (id: string) => void;
+  onFocusPractice?: () => void;
   trapCount?: number;
 }
 
@@ -58,7 +59,7 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
   onClose,
   onStartReview,
   onRemoveSavedArtifact,
-  trapCount = 0
+  onFocusPractice, trapCount = 0
 }) => {
   useAppLanguage();
   const [mainTab, setMainTab] = useState<ReviewMainTab>('generate');
@@ -205,6 +206,10 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({
             onRetry={() => setReloadSessions(n => n + 1)} onLogin={onLogin} onLibrary={onLibrary}
           /> : <>
             <section className="review-intro"><span className="review-eyebrow">{localizeUiText("STUDY TOOLS · 学习工具")}</span><h2>{localizeUiText("把知识整理好，再练一练。")}</h2><p>{localizeUiText("选一种适合现在的方式。资料等会儿再挑，已有内容也可以接着用。")}</p></section>
+            {hasCurrentDoc && <div className="pq-section">
+              <button onClick={()=>onStartReview(null,'trapList')}>本讲错题 · {trapCount}</button>
+              {trapCount>0 && <button onClick={onFocusPractice}>薄弱点强化</button>}
+            </div>}
             <StudyToolMenu trapCount={trapCount} allowMultiDocQA selectMaterialsFirst onSelect={(type) => {
               if (type === 'trapList') { onStartReview(null, type); return; }
               setSelectedIds(new Set()); setUseCurrentDoc(false); setSelectedTool(type);

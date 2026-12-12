@@ -27,6 +27,14 @@ export async function localGet<T>(bucket: string, id: string): Promise<T | null>
 export async function localPut<T>(bucket: string, id: string, value: T): Promise<void> {
   await transaction('readwrite', store => store.put(value, `${bucket}/${id}`));
 }
+/** Commit related records together, including any pending cloud write. */
+export async function localPutMany(entries: {bucket:string;id:string;value:unknown}[]): Promise<void> {
+  if (!entries.length) return;
+  await transaction('readwrite', store => {
+    const requests = entries.map(({bucket,id,value})=>store.put(value, bucket+'/'+id));
+    return requests[requests.length-1];
+  });
+}
 export async function localDelete(bucket: string, id: string): Promise<void> {
   await transaction('readwrite', store => store.delete(`${bucket}/${id}`));
 }

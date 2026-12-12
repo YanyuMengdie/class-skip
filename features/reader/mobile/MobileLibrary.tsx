@@ -18,7 +18,7 @@ export function MobileLibrary({
   onFull,
   onQuickStudy,
   onReadALittle,
-  onOpenRecall,
+  onOpenRecall, onMistakes, mistakeCount,
   notice,
   onUseCloud,
   cloudAvailable,
@@ -31,6 +31,8 @@ export function MobileLibrary({
   onQuickStudy: () => void;
   onReadALittle: () => void;
   onOpenRecall: () => void;
+  onMistakes?: () => void;
+  mistakeCount?: number;
   notice: string;
   cloudAvailable: boolean;
   onUseCloud: () => void;
@@ -121,6 +123,7 @@ export function MobileLibrary({
           <BookOpen size={23} />
           {text('逃课神器', 'Class Skip')}
         </span>
+        {onMistakes && <button onClick={onMistakes}>{text('错题本','Mistakes')} · {mistakeCount}</button>}
         <button onClick={onFull} disabled={busy}>
           {text('完整版', 'Full version')}
         </button>

@@ -116,6 +116,8 @@ import './libraryFolders.css';
 type DashboardTab = 'library' | 'jointReview' | 'reluctant' | 'calendar' | 'memo' | 'energy' | 'growth' | 'profile' | 'settings';
 
 interface DashboardScreenProps {
+  mistakeCount?: (id?: string) => number;
+  onMistakes?: (id?: string) => void;
   user: FirebaseUser | null;
   cloudUser: FirebaseUser | null;
   onSwitchStorage: () => void;
@@ -310,6 +312,7 @@ const getJointReviewRoleLabel = (role: JointReviewMaterialRole): string => (
 );
 
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
+  mistakeCount = () => 0, onMistakes,
   user,
   cloudUser,
   onSwitchStorage,
@@ -1878,6 +1881,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <p className="mt-2 text-xs text-slate-500">{formatDate(session.createdAt, language)}</p>
                 </div>
               </button>
+              {!librarySelecting && onMistakes && <button type="button" className="pq-launch absolute right-3 bottom-2" onClick={()=>onMistakes(session.id)}>{text('本讲错题','Mistakes')} · {mistakeCount(session.id)}</button>}
               {!librarySelecting && <LibraryFileActions file={session} folders={activeFolders} archived={archiveView} onArchive={(id, value) => changeArchive([id], value)} inFolder={activeFolderId !== 'all'}
                 disabled={archive.busy || openingSessionId !== null || movingFileId !== null || deletingFolder || renamingFolderId !== null || editingFileId !== null || creatingFolder}
                 onMove={handleMoveLibraryFile} onRename={(id, name) => handleEditLibraryFile(id, name)} onDelete={id => handleEditLibraryFile(id)} />}
@@ -2968,6 +2972,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <nav className="craft-dashboard-nav p-3 space-y-1">
           {[
             { id: 'library', icon: Cloud, label: text('资料库', 'Library') },
+            { id: 'mistakes', icon: PencilLine, label: text('错题本', 'Mistakes') + ' · ' + mistakeCount() },
             { id: 'jointReview', icon: BookOpen, label: text('联合复习', 'Combined review') },
             { id: 'reluctant', icon: Coffee, label: text('我现在不想学', "I don't want to study") },
             { id: 'calendar', icon: CalendarDays, label: text('课程与日历', 'Courses & calendar') },
@@ -2976,11 +2981,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             { id: 'growth', icon: Sparkles, label: text('我的成长', 'My growth') },
             { id: 'profile', icon: UserRound, label: text('关于我', 'About me') },
             { id: 'settings', icon: Settings2, label: text('设置', 'Settings') },
-          ].filter(item => isDashboardFeatureVisible(item.id)).map((item) => (
+          ].filter(item => item.id==='mistakes' ? !!onMistakes : isDashboardFeatureVisible(item.id)).map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveTab(item.id as DashboardTab)}
+              onClick={() => item.id==='mistakes' ? onMistakes?.() : setActiveTab(item.id as DashboardTab)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold transition-colors ${
                 activeTab === item.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:bg-white/70'
               }`}
@@ -3103,7 +3108,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <div className="flex gap-2 min-w-max">
             {[
               { id: 'library', icon: Cloud, label: text('资料库', 'Library') },
-              { id: 'jointReview', icon: BookOpen, label: text('联合复习', 'Review') },
+              { id: 'mistakes', icon: PencilLine, label: text('错题本', 'Mistakes') + ' · ' + mistakeCount() },
+            { id: 'jointReview', icon: BookOpen, label: text('联合复习', 'Review') },
               { id: 'reluctant', icon: Coffee, label: text('不想学', 'Low energy') },
               { id: 'calendar', icon: CalendarDays, label: text('课程与日历', 'Courses & calendar') },
               { id: 'memo', icon: PencilLine, label: text('便签', 'Notes') },
@@ -3111,11 +3117,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               { id: 'growth', icon: Sparkles, label: text('成长', 'Growth') },
               { id: 'profile', icon: UserRound, label: text('关于我', 'About me') },
               { id: 'settings', icon: Settings2, label: text('设置', 'Settings') },
-            ].filter(item => isDashboardFeatureVisible(item.id)).map((item) => (
+            ].filter(item => item.id==='mistakes' ? !!onMistakes : isDashboardFeatureVisible(item.id)).map((item) => (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id as DashboardTab)}
+                onClick={() => item.id==='mistakes' ? onMistakes?.() : setActiveTab(item.id as DashboardTab)}
                 className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold ${
                   activeTab === item.id ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'
                 }`}

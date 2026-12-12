@@ -15,6 +15,7 @@ interface StudioPanelProps {
   onToggleCollapse?: () => void;
   onOpenQuiz?: () => void;
   onOpenFlashcard?: () => void;
+  mistakeCount?: number;
   onOpenTrapList?: () => void;
 }
 
@@ -27,10 +28,11 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   onToggleCollapse,
   onOpenQuiz,
   onOpenFlashcard,
-  onOpenTrapList
+  onOpenTrapList, mistakeCount = 0
 }) => {
   const expanded = artifacts.find((a) => a.id === expandedId);
 
+  const mistakes = onOpenTrapList && <button type="button" onClick={onOpenTrapList} title="本讲错题" className="mt-4 text-xs font-bold text-[#315841]">{isCollapsed?'错题':'本讲错题'} {mistakeCount}</button>;
   if (isCollapsed) {
     return (
       <div className="w-12 flex flex-col items-center py-4 border-l border-stone-200 bg-stone-50/80 shrink-0">
@@ -43,6 +45,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
           <BookOpen className="w-5 h-5" />
           <span className="text-xs font-medium">{artifacts.length}</span>
         </button>
+        {mistakes}
       </div>
     );
   }
@@ -50,7 +53,7 @@ export const StudioPanel: React.FC<StudioPanelProps> = ({
   return (
     <div className="w-[280px] flex flex-col border-l border-stone-200 bg-white shrink-0 flex-shrink-0">
       <div className="shrink-0 flex items-center justify-between px-3 py-2 border-b border-stone-100">
-        <h3 className="text-sm font-bold text-slate-800">已生成</h3>
+        <h3 className="text-sm font-bold text-slate-800">已生成</h3>{mistakes}
         {onToggleCollapse && (
           <button
             type="button"

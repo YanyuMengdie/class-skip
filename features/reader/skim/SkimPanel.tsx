@@ -65,6 +65,7 @@ import type { UnderstandingSession } from '@/features/reader/understanding/readi
 import { prepareMessageUnderstanding } from '@/features/reader/understanding/understandingScope';
 
 interface SkimPanelProps {
+  renderPractice?: (card: import('@/types').SkimRecordCardState) => React.ReactNode;
   lectureName?: string;
   mobile?: boolean;
   pdfPanelPercent?: number;
@@ -887,7 +888,7 @@ class TakeawaysDraftMarkdownPreview extends Component<
 }
 
 export const SkimPanel: React.FC<SkimPanelProps> = ({
-  lectureName,
+  lectureName, renderPractice,
   mobile = false,
   pdfPanelPercent = 40,
   onPdfPanelPercentChange,
@@ -2466,9 +2467,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     if (mobile) return <div className="mobile-sections">
       <h2>{localizeText('这一讲，一段段读。', 'One section at a time.', language)}</h2>
       <p className="mobile-muted">{language === 'en' ? `${completedCount} / ${cards.length} completed` : `${completedCount} / ${cards.length} 已学完`}</p>
-      {cards.map(card => <button type="button" key={card.id} disabled={isExplanationBusy} onClick={() => onOpenRecord?.(card.id)}>
+      {cards.map(card => <React.Fragment key={card.id}><button type="button" disabled={isExplanationBusy} onClick={() => onOpenRecord?.(card.id)}>
         <span><small>Module {card.moduleIndex}{card.partIndex ? ` · Part ${card.partIndex}` : ''}</small><strong>{recordLabels.label(card, 'title')}</strong><small>{language === 'en' ? `Pages ${card.pageStart}–${card.pageEnd}` : `第 ${card.pageStart}–${card.pageEnd} 页`} · {localizeText(card.status === 'completed' ? '已学完' : card.status === 'in_progress' ? '学习中' : '未开始', card.status === 'completed' ? 'Completed' : card.status === 'in_progress' ? 'In progress' : 'Not started', language)}</small></span><ArrowRight className="h-4 w-4 shrink-0" />
-      </button>)}
+      </button>{renderPractice?.(card)}</React.Fragment>)}
     </div>;
     return (
       <div className="flex h-full flex-col border-l border-stone-100 bg-white">
@@ -3537,6 +3538,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                   return {title:lectureName||localizeText('当前讲义','Current lecture',language),focus:displayedText,pages:refs.length?pages.filter(p=>refs.includes(p.page)):pages};
                                 }}/>
                             )}
+                            {activeRecordCard && stage === 'reading' && idx === messages.length-1 && msg.role === 'model' && !isExplanationBusy && renderPractice?.(activeRecordCard)}
                             {!mobile && stage === 'reading' && msg.role === 'model' && !msg.isQuiz && !msg.skimKnowledgeExtraction && !msg.skimKnowledgeExtractionFeedback && displayedText.trim().length > 30 && (
                               <div className="reader-understanding-entry">
                                 <button type="button" disabled={isExplanationBusy || !(pdfDataUrl || fullText)} onClick={event => openUnderstanding(msg, idx, event.currentTarget)}>

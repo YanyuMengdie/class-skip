@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Clock3, Layers3 } from '
 import type { SkimRecordDeck, SkimRecordStatus } from '@/types';
 
 interface SkimRecordShelfProps {
+  renderPractice?: (card: import('@/types').SkimRecordCardState) => React.ReactNode;
   deck: SkimRecordDeck;
   pageThumbnails: string[];
   onOpenRecord: (cardId: string) => void;
@@ -27,7 +28,7 @@ export const SkimRecordShelf: React.FC<SkimRecordShelfProps> = ({
   deck,
   pageThumbnails,
   onOpenRecord,
-  onFocusRecord,
+  onFocusRecord, renderPractice,
 }) => {
   const { language, text } = useAppLanguage();
   const { label, failed, retry } = useRecordLabels(deck, language);
@@ -225,6 +226,7 @@ export const SkimRecordShelf: React.FC<SkimRecordShelfProps> = ({
                   transform: `translate3d(calc(${distance * 84}% + ${dragOffset}px), 0, 0) scale(${active ? 1 : 0.9})`,
                   opacity: Math.abs(distance) === 2 ? 0.2 : active ? 1 : 0.66,
                   zIndex: 10 - Math.abs(distance),
+                  maxHeight: '66dvh', overflowY: 'auto',
                   pointerEvents: jumpPhase === 'idle' ? 'auto' : 'none',
                   boxShadow: active ? '0 24px 55px -28px rgba(15, 23, 42, 0.45)' : '0 12px 32px -28px rgba(15, 23, 42, 0.3)',
                 }}
@@ -255,6 +257,7 @@ export const SkimRecordShelf: React.FC<SkimRecordShelfProps> = ({
                 <h2 className="mt-2 line-clamp-2 text-xl font-black text-slate-900">{label(card, 'title')}</h2>
                 <p className="mt-1 text-xs font-bold text-slate-400">{language === 'en' ? `Pages ${card.pageStart}–${card.pageEnd}` : `第 ${card.pageStart}-${card.pageEnd} 页`}</p>
                 <p className="mt-4 line-clamp-3 min-h-[4.5rem] text-sm leading-6 text-slate-600">{label(card, 'summary')}</p>
+                {renderPractice?.(card)}
                 {hasEarlierUnfinished && (
                   <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
                     {text('前面还有未学完的分段，但你仍然可以自由打开这一段。', 'Earlier sections are unfinished, but you can still open this one freely.')}

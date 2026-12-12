@@ -8,12 +8,14 @@ export function ModuleReviewChoice({
   material,
   onBack,
   onModules,
-  onPractice,
+  onPractice, mistakeCount, onMistakes,
 }: {
   material: ExamMaterialLink;
   onBack: () => void;
   onModules: () => void;
   onPractice: () => void;
+  mistakeCount?: number;
+  onMistakes?: (focus:boolean) => void;
 }) {
   const { text: t } = useAppLanguage();
   return (
@@ -31,6 +33,10 @@ export function ModuleReviewChoice({
       <main className="mr-mode-wrap">
         <p className="mr-eyebrow">REVIEW THIS LECTURE</p>
         <h2>{t('这一讲，你想怎么复习？', 'How would you like to review this lecture?')}</h2>
+        {onMistakes && <div className="pq-section">
+          <button onClick={()=>onMistakes(false)}>{t('本讲错题','Lecture mistakes')} · {mistakeCount}</button>
+          {!!mistakeCount && <button onClick={()=>onMistakes(true)}>{t('薄弱点强化','Practice weak concepts')}</button>}
+        </div>}
         <div className="mr-mode-grid">
           <button className="mr-mode-card" onClick={onModules}>
             <BookOpen size={28} />

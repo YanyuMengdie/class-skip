@@ -1,0 +1,51 @@
+.pq-backdrop{border:0;margin:0;max-width:none;max-height:none;width:100%;height:100%;position:fixed;inset:0;z-index:2147483600;display:grid;place-items:center;padding:3vh 14px;background:rgb(22 35 28 / 42%);backdrop-filter:blur(4px)}
+.pq-backdrop::backdrop{background:transparent}
+.pq-window{width:min(680px,100%);min-width:0;max-height:94dvh;display:flex;flex-direction:column;overflow:hidden;border-radius:18px;background:#fffdf7;color:#253d32;box-shadow:0 24px 96px #182f2440;font:14px/1.65 system-ui,sans-serif;overflow-wrap:anywhere;animation:pq-in .18s ease-out}
+@keyframes pq-in{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){.pq-window{animation:none}}
+.pq-window header,.pq-window footer,.pq-group,.pq-row,.pq-window h2,.pq-section,.pq-score{display:flex;align-items:center;gap:10px}
+.pq-window header,.pq-window footer,.pq-group{justify-content:space-between}
+.pq-window header,.pq-window footer{padding:14px 22px;border-bottom:1px solid #dce2d7}
+.pq-window header>div{flex:1;min-width:0}
+.pq-window header small{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.pq-window footer{border-top:1px solid #dce2d7;flex-wrap:wrap;background:#f4f5ed}
+.pq-body,.pq-detail,.pq-evidence{padding:20px 24px;overflow:auto;overscroll-behavior:contain;min-width:0}
+.pq-window h2,.pq-window h3,.pq-window b{font-weight:700}
+.pq-window h2,.pq-window .pq-question{font-size:19px}
+.pq-window h3{margin:18px 0 9px;font-size:16px}
+.pq-window h3:first-child{margin-top:0}
+.pq-row,.pq-section{flex-wrap:wrap;gap:7px}
+.pq-section{margin:10px 0;font:13px/1.5 system-ui;color:#48604f}
+.pq-window button,.pq-window select,.pq-window input[type=number],.pq-section button,.pq-launch{display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border:1px solid #cdd9ce;border-radius:9px;font-weight:600;max-width:100%;background:#fffefb;color:#315841;cursor:pointer}
+.pq-section button,.pq-launch{padding:6px 10px;font-size:13px;background:#eef3e9}
+.pq-window button:hover:enabled,.pq-window button[aria-pressed=true],.pq-section button:hover,.pq-launch:hover{background:#e6efde;border-color:#77947e}
+.pq-window button.primary{background:#294f3d;color:white;border-color:#294f3d}
+.pq-window button.primary:hover:enabled{background:#38664e}
+.pq-window button:disabled:not(.pq-option){opacity:.5;cursor:default}
+.pq-window select{min-width:80px;flex:1}
+.pq-window input[type=number]{width:74px}
+.pq-window small,.pq-meta,.pq-empty{font-size:13px;color:#617463}
+.pq-meta,.pq-bottom,.pq-window blockquote{margin:14px 0}
+.pq-empty{padding:48px 12px;text-align:center}
+.pq-window .pq-option,.pq-window .pq-draft{width:100%;text-align:left;padding:14px;margin:5px 0;gap:12px}
+.pq-window .pq-option.good{background:#e0efdc;border-color:#669576}
+.pq-window .pq-option.bad,.pq-wrong{color:#a0432f}
+.pq-window .pq-option.bad{border-color:#c88874;background:#fff3ef}
+.pq-window progress{flex:1;height:7px;accent-color:#325a42}
+.pq-note{background:#fff0d8;color:#815021;padding:8px 20px}
+.pq-feedback p{margin:10px 0}
+.pq-window blockquote{border-left:3px solid #8aa080;padding:8px 15px;background:#f0f2e9}
+.pq-score{padding:16px 20px;gap:22px;border-radius:12px;background:#eaf0e4}
+.pq-score strong{font-size:34px;font-weight:600}
+.pq-group{padding:11px 0;border-bottom:1px solid #e1e6de}
+.pq-group b{flex-shrink:0}
+.pq-item{padding:15px;margin:12px 0;border-radius:12px;border:1px solid #dde2d6;background:#fff}
+.pq-item summary{cursor:pointer}
+.pq-item summary b,.pq-item summary span,.pq-sources label{display:block;margin-top:5px}
+.pq-item ol{list-style:upper-alpha;padding-left:20px}
+.pq-sources{max-height:180px;overflow:auto}
+.pq-wide{width:min(1400px,100%)}
+.pq-split{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);min-height:0}
+.pq-evidence{background:#e9ece4}
+.pq-evidence canvas{margin-top:12px}
+@media(max-width:760px){.pq-backdrop{padding:6px}.pq-body,.pq-detail,.pq-evidence,.pq-window header,.pq-window footer{padding:12px}.pq-split{display:block;overflow:auto}.pq-window button,.pq-window select{padding:7px 9px}.pq-window footer small{font-size:11px}.pq-window .pq-option{padding:10px}}
