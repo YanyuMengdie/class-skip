@@ -109,6 +109,8 @@ export interface SkimModuleTakeaway {
 
 export interface PassageNote {
   id: string;
+  /** Existing margin notes without a kind are plain-language explanations. */
+  kind?: 'explanation' | 'question';
   variant: string;
   start: number;
   quote: string;

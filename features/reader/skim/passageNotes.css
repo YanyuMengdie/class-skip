@@ -25,7 +25,16 @@
 .passage-dialog form button, .passage-explain { background: #355a46; color: white; border-radius: 6px; padding: 7px 10px; }
 .passage-dialog button:disabled { opacity: .5; }
 .passage-toolbar { position: fixed; z-index: 150; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; white-space: nowrap; background: #fffdf7; border: 1px solid #cdd3c7; border-radius: 8px; padding: 3px; font-size: 13px; box-shadow: 0 2px 12px #253a2922; }
+.passage-toolbar { max-width: calc(100% - 10px); flex-wrap: wrap; justify-content: center; z-index: 164; }
 .passage-toolbar button { padding: 6px 9px; }
+.passage-toolbar .passage-ask { color: #21516b; background: #e5eff4; border-radius: 6px; font-weight: 600; }
+.passage-toolbar button:hover { filter: brightness(.94); }
+.passage-markers button[data-kind="question"] { color: #204f69; background: #e6f1f5; border-color: #598da4; }
+.passage-dialog[data-kind="question"] header { color: #21516b; }
+.passage-dialog[data-kind="question"] blockquote { border-color: #598da4; }
+.passage-dialog[data-kind="question"] form button { background: #265871; }
+.passage-dialog:focus-within { z-index: 163; }
+@media (max-width: 420px) { .passage-toolbar button { padding: 7px 5px; font-size: 12px; } }
 @media(max-width: 600px) {
   .passage-dialog:not([data-moved]) { left: 8px !important; top: auto !important; bottom: max(8px, env(safe-area-inset-bottom)); }
   .passage-dialog input { font-size: 16px; }

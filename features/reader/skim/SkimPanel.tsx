@@ -13,7 +13,7 @@ import { ReadingMessage } from './ReadingMessage';
 import { RecallEntry } from '@/features/reader/recall/RecallPractice';
 import { messageExcerptPages } from '@/features/reader/understanding/messageTopics';
 import { ReadingConversationRail } from './ReadingConversationRail';
-import { PassageDialog, PassageMarkers, explainPassage, passageSelection } from './PassageNotes';
+import { PassageDialog, PassageMarkers, explainPassage, findPassageNote, passageNumber, passageSelection } from './PassageNotes';
 import type { PassageNote } from '@/types';
 import { ReadingWaitingCat } from './ReadingWaitingCat';
 import { parseReadingResponse, type ReadingMedia } from './readingAids';
@@ -1566,17 +1566,28 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const [selectedText, setSelectedText] = useState('');
   const selectionTimerRef = useRef<number | null>(null);
   const [passage, setPassage] = useState<ReturnType<typeof passageSelection>>(null);
-  const [openNote, setOpenNote] = useState<{scope: string; messageId: string; id: string; point: { x: number; y: number }} | null>(null);
+  type NoteWindow = {
+    scope: string; messageId: string; id: string; kind: NonNullable<PassageNote['kind']>;
+    point: { x: number; y: number }; draft?: PassageNote;
+  };
+  const [noteWindows, setNoteWindows] = useState<NoteWindow[]>([]);
   const requests = useRef(new globalThis.Map<string, AbortController>());
   const [noteStatus, setNoteStatus] = useState<Record<string, string>>({});
   const english = language === 'en';
-  const noteMessage = openNote?.scope === understandingScope
-    ? messages.find((m, i) => getStableMessageId(m, i) === openNote.messageId) : undefined;
-  const noteIndex = noteMessage?.passageNotes?.findIndex(n => n.id === openNote?.id) ?? -1;
-  const activeNote = noteMessage?.passageNotes?.[noteIndex];
+  function showNote(messageId: string, note: PassageNote, x: number, y: number) {
+    const kind = note.kind ?? 'explanation';
+    const single = mobile || window.innerWidth < 850;
+    setNoteWindows(previous => {
+      const others = single ? [] : previous.filter(w => w.kind !== kind);
+      const left = others.length ? (others[0].point.x > window.innerWidth / 2 - 200 ? 12 : window.innerWidth - 412) : x;
+      return [...others, {scope: understandingScope, messageId, id: note.id, kind,
+        draft: note.turns.length ? undefined : note, point: {x: left, y}}];
+    });
+    setSelectionRect(null);
+  }
   useEffect(() => {
     const running = requests.current;
-    setOpenNote(null);
+    setNoteWindows([]);
     setSelectionRect(null);
     setPassage(null);
     setNoteStatus({});
@@ -1600,7 +1611,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       }
     } catch (error) {
       if (!controller.signal.aborted) setNoteStatus(s => ({ ...s, [note.id]: readingFailureMessage(error,
-        english ? 'The explanation could not be loaded. Try again.' : '这次讲解未完成，可以重试。') }));
+        note.kind === 'question' ? (english ? 'Could not answer. Try again.' : '这次回答未完成，可以重试。')
+          : (english ? 'The explanation could not be loaded. Try again.' : '这次讲解未完成，可以重试。')) }));
     } finally {
       if (requests.current.get(note.id) === controller) {
         requests.current.delete(note.id);
@@ -1608,22 +1620,24 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       }
     }
   }
-  function explainSelected() {
+  function openSelected(kind: NonNullable<PassageNote['kind']>) {
     if (!passage || !selectionRect) return;
     const msg = messages.find((m,i) => getStableMessageId(m,i) === passage.messageId);
     if (!msg) return;
     const {messageId, ...anchor} = passage;
-    let note = msg.passageNotes?.find(n => n.variant === anchor.variant && n.start === anchor.start && n.quote === anchor.quote);
-    if (!note) {
-      const fresh: PassageNote = { ...anchor, id: createSkimMessageId(), turns: [
+    const existing = findPassageNote(msg.passageNotes ?? [], anchor, kind);
+    const note: PassageNote = existing ?? {
+      ...anchor, kind, id: createSkimMessageId(),
+      turns: kind === 'question' ? [] : [
         { role: 'user', text: english ? 'Explain this passage in plain language.' : '用白话讲清楚这段。' },
-      ] };
-      note = fresh;
-      updateNotes(messageId, list => [...list, fresh]);
-      void answerNote(messageId, fresh, getDisplayedSkimMessageText(msg));
+      ],
+    };
+    // Only the explanation starts automatically. An unsent question stays out of the saved reading.
+    if (!existing && kind === 'explanation') {
+      updateNotes(messageId, list => [...list, note]);
+      void answerNote(messageId, note, getDisplayedSkimMessageText(msg));
     }
-    setOpenNote({scope: understandingScope, messageId, id: note.id, point: {x: selectionRect.left, y: selectionRect.top}});
-    setSelectionRect(null);
+    showNote(messageId, note, selectionRect.left, selectionRect.top);
     window.getSelection()?.removeAllRanges();
   }
 
@@ -2701,11 +2715,17 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       {mobileImmersive && mobileTools?.target && createPortal(mobileReadingTools, mobileTools.target)}
       <div style={{ display: 'contents' }} inert={Boolean(activeUnderstanding)} aria-hidden={activeUnderstanding ? true : undefined}>
       {/* Selection Popover */}
-      {selectionRect && !activeNote && (passage || !mobile) && createPortal(
+      {selectionRect && (passage || !mobile) && createPortal(
         <div className="passage-toolbar" onMouseDown={e => e.preventDefault()}
             style={{ top: selectionRect.top, left: selectionRect.left }}
+            ref={bar => {
+              if (!bar) return;
+              const half = bar.offsetWidth / 2 + 5;
+              bar.style.left = Math.max(half, Math.min(document.documentElement.clientWidth - half, selectionRect.left)) + 'px';
+            }}
         >
-            {passage && <button type="button" className="passage-explain" onClick={explainSelected}>{english ? 'Explain passage' : '用白话讲这段'}</button>}
+            {passage && <button type="button" className="passage-explain" onClick={()=>openSelected('explanation')}>{english ? 'Explain passage' : '用白话讲这段'}</button>}
+            {passage && <button type="button" className="passage-ask" onClick={()=>openSelected('question')}>{english ? 'Ask about this' : '就这段提问'}</button>}
             {onNotebookAdd &&
             <button
                 type="button" onClick={handleAddToNotebook}>{english ? 'Save to notebook' : '记领读笔记'}</button>}
@@ -3468,8 +3488,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                             {!!msg.passageNotes?.length && <PassageMarkers notes={msg.passageNotes} variant={explanationState?.activeVariantKey ?? 'original'} english={english}
                               onOpen={(id, button) => {
                                 const rect = button.getBoundingClientRect();
-                                setSelectionRect(null);
-                                setOpenNote({scope: understandingScope, messageId, id, point:{x:rect.right, y:rect.top}});
+                                const note = msg.passageNotes?.find(n => n.id === id);
+                                if (note) showNote(messageId, note, rect.right, rect.top);
                               }}/>}
                             </div>
                             {explanationState && activeExplanationVariant && deferredItems.length > 0 && (
@@ -3986,20 +4006,28 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         </div>
       )}
       </div>
-      {activeNote && openNote && noteMessage && <PassageDialog key={activeNote.id} note={activeNote} number={noteIndex+1}
-        point={openNote.point} english={english} busy={requests.current.has(activeNote.id)} error={noteStatus[activeNote.id]}
-        onClose={() => {
-          setOpenNote(null);
-          const marker = Array.from(containerRef.current?.querySelectorAll<HTMLButtonElement>('[data-passage-id]') ?? [])
-            .find(button => button.dataset.passageId === activeNote.id);
-          marker?.focus({preventScroll:true});
-        }}
-        onSend={question => {
-          if (requests.current.has(activeNote.id)) return;
-          const updated: PassageNote = question ? { ...activeNote, turns: [...activeNote.turns, { role:'user', text:question }] } : activeNote;
-          if (question) updateNotes(openNote.messageId, list => list.map(n => n.id === updated.id ? updated : n));
-          void answerNote(openNote.messageId, updated, getDisplayedSkimMessageText(noteMessage));
-        }}/>}
+      {noteWindows.map(openNote => {
+        if (openNote.scope !== understandingScope) return null;
+        const message = messages.find((m,i) => getStableMessageId(m,i) === openNote.messageId);
+        const notes = message?.passageNotes ?? [];
+        const note = notes.find(n => n.id === openNote.id) ?? openNote.draft;
+        if (!message || !note) return null;
+        return <PassageDialog key={note.id} note={note} number={passageNumber(notes, note)}
+          point={openNote.point} english={english} busy={requests.current.has(note.id)} error={noteStatus[note.id]}
+          onClose={() => {
+            setNoteWindows(previous => previous.filter(w => w.id !== note.id));
+            const marker = Array.from(containerRef.current?.querySelectorAll<HTMLButtonElement>('[data-passage-id]') ?? [])
+              .find(button => button.dataset.passageId === note.id);
+            marker?.focus({preventScroll:true});
+          }}
+          onSend={question => {
+            if (requests.current.has(note.id) || (!question && !note.turns.length)) return;
+            const updated: PassageNote = question ? { ...note, turns: [...note.turns, {role:'user', text:question}] } : note;
+            if (question) updateNotes(openNote.messageId, list => list.some(n=>n.id === note.id)
+              ? list.map(n => n.id === note.id ? updated : n) : [...list, updated]);
+            void answerNote(openNote.messageId, updated, getDisplayedSkimMessageText(message));
+          }}/>;
+      })}
       {activeUnderstanding && understandingSelection && (
         <UnderstandingPanel
           key={`${understandingScope}:${activeUnderstanding.id}`}
