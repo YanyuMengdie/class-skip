@@ -74,6 +74,15 @@ describe('shared classroom practice',()=>{
 });
 
 describe('board instructions',()=>{
+  it('restores every hidden block locally even if only one is selected',async()=>{
+    const next=await request('显示全部',{...fixture(),atlas:{hidden:['a'],selected:['b']}});
+    expect(next.atlas?.hidden).toEqual([]);
+    expect(inputs).toHaveLength(0);
+  });
+  it('accepts row provenance arrays without a header slot',()=>{
+    const m=combineTable({rows:[['形状','边数'],['三角形','3'],['正方形','4']],origins:[['a'],['b']]},[a,b],pages);
+    expect(m?.refs?.map(c=>[c.row,c.doc])).toEqual([[1,'tri'],[2,'sq']]);
+  });
   it('keeps original rows accessible and preserves locked blocks',async()=>{
     const r=fixture();r.board=[a,{...b,locked:true}];
     output.push([{title:'Comparison',rows:[['Shape','Sides'],['Triangle','3'],['Square','4']],origins:[[],['a'],['b','unknown']]}]);

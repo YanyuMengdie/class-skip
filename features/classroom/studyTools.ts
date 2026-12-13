@@ -36,7 +36,7 @@ export function studyIntent(raw:string):StudySpec|undefined{
     const kind=(Object.keys(quizTypes) as Kind[]).find(k=>similar===quizTypes[k]);
     if(kind)return {task:'quiz',mode:'practice',kinds:[kind],weak:false};
   }
-  if(/(?:不要|先不|别|不用|不想)(?:再|给我)?(?:出|生成|做|考|练|整理|拼|合并|隐藏|分组)/.test(t))return;
+  if(/(?:不要|先不|(?<!分)别|不用|不想)(?:再|给我)?(?:出|生成|做|考|练|整理|拼|合并|隐藏|分组)/.test(t))return;
   // Commands to move existing blocks can mention quizzes, matching and decks.
   if(/拼成|合并|汇成|拼到|拼起来|合成一张|整合成|拼凑|拼表|merge/.test(t))return {task:'merge'};
   const visibility=/隐藏|收起|折叠|全部显示|显示全部|显示所有|恢复全部|只[留看]|只显示|遮[住掉]|回到全图|全局视图/;

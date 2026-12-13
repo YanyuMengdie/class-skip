@@ -19,6 +19,11 @@
 .cr-card .cr-handle .nodrag{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;font-size:12px;flex-shrink:0;max-width:78%}
 .cr-handle small{min-width:0;overflow-wrap:anywhere}
 .cr-solo{padding-top:14px}
+.cr-solo-table .cr-card{max-width:none}
+.cr-solo-table .cr-card .cr-handle{position:sticky;z-index:2;top:-14px;background:var(--paper);padding:8px 0;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.cr-solo-table .cr-card td{min-width:125px}
+.cr-solo-table .cr-card tr{animation-delay:0s!important}
+.cr-solo-table .cr-handle .nodrag{max-width:100%}
 .cr-root .cr-study-wait{font-size:13px;background:#fff8e8;padding:6px 12px;display:flex;align-items:center;justify-content:space-between}
 @media(max-width:1120px){.cr-root .cr-study-link svg{display:none}.cr-root .cr-top{gap:2px}.cr-top .cr-title{padding:0;border:0}}
 @media(max-width:610px){.cr-studio-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cr-root .cr-studio>section{padding:15px}.cr-studio .cr-studio-choice button{font-size:12px;padding:7px}.cr-root .cr-top b{display:none}.cr-root .cr-top button{padding:7px}.cr-top .cr-study-link{font-size:12px}.cr-root .cr-tabs button{flex-shrink:0}.cr-card .cr-handle{flex-wrap:wrap}.cr-card .cr-handle .nodrag{max-width:100%}}

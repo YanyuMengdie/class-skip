@@ -23,6 +23,7 @@ export function StudyTools({b}:{b:Block}){
   if(!h)return null;
   if(b.study)return <button title={h.solo?'返回整块白板':'专注练习'} onClick={()=>h.focus(h.solo?undefined:b.id)}><Focus size={15}/>{h.solo?'返回':'专注'}</button>;
   return <>
+    {b.kind==='table'&&<button title={h.solo?'返回白板':'展开整张表格'} onClick={()=>h.focus(h.solo?undefined:b.id)}><Focus size={14}/>{h.solo?'返回':'展开'}</button>}
     {!!b.originals?.length&&<button title="在无限白板上找回原板书" onClick={()=>h.restore(b.originals!)}>查看原板书</button>}
     <button title="基于这块板书出题" onClick={()=>h.setup({type:'quiz',ids:[b.id]})}>Quiz</button>
     <button title="把这块板书转成闪卡" onClick={()=>h.setup({type:'flashcard',ids:[b.id]})}>闪卡</button>

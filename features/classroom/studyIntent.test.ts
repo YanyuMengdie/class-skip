@@ -6,6 +6,7 @@ describe('复习教室对话命令',()=>{
   it.each([
     ['关于lecture6，给我五道选择题，两道应用题',['single','single','single','single','single','case','case']],
     ['一道应用选择题',['single']],
+    ['根据这两份讲义出一道单选题，一道应用题。请分别考察三角形和正方形的边数。',['single','case']],
     ['L06，给我 2 道案例分析题，1 道实验设计题',['case','case','design']],
     ['给我一道情景多选题、两道判断、一道排序题',['multiple','tf','tf','order']],
     ['来一套 Quiz',Array(5).fill('single')],

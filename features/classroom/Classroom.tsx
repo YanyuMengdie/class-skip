@@ -80,7 +80,7 @@ export default function Classroom({owner,files,language,back}:Props){
   const [solo,setSolo]=useState<string>(),[setup,setSetup]=useState<Setup>();
   const [progress,setProgress]=useState('');
   const record=useQuizBank(owner,room.docs,setError);
-  const exercise=solo?room.board.find(b=>b.id===solo&&b.study):undefined;
+  const exercise=solo?room.board.find(b=>b.id===solo):undefined;
   const mode=currentLayout(room),single=compact?mobile:max;
   const visible=(p:Pane)=>single?single===p:panes[mode].includes(p);
   const board=visible('board'),wide=max==='board';
@@ -438,7 +438,7 @@ export default function Classroom({owner,files,language,back}:Props){
   if(!ready)return <div className="cr-root">正在打开课堂…</div>;
   return <LectureNotesProvider key={owner} owner={owner} files={files} target={returnNote} onLocated={()=>setReturnNote(undefined)}><FindLecture.Provider value={findLecture}><RequestNote.Provider value={askNote}>
     <StudyHost.Provider value={{room,language,record,solo,focus:setSolo,setup:setSetup,prompt:promptStudy,cards:makeCards,
-      restore:ids=>{remember(room);setRoom(r=>atlasCommand(r,'show',ids));},
+      restore:ids=>{setSolo(undefined);remember(room);setRoom(r=>atlasCommand(r,'show',ids));},
       edit:(id,study)=>setRoom(r=>({...r,board:r.board.map(b=>b.id===id?{...b,study}:b)}))}}>
     <div className="cr-root" data-preserve-language="true"
       onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}}
@@ -590,7 +590,7 @@ export default function Classroom({owner,files,language,back}:Props){
           <button className="cr-solid">贴到白板</button>
         </form>}
         {busy&&progress&&!visible('talk')&&<div className="cr-study-wait">{progress}<button onClick={stop}>停止</button></div>}
-        {exercise?<div className="cr-pages cr-solo"><Card key={exercise.id} b={exercise} active update={update} ask={ask} open={openSource}/></div>
+        {exercise?<div className={'cr-pages cr-solo'+(exercise.kind==='table'?' cr-solo-table':'')}><Card key={exercise.id} b={exercise} active update={update} ask={ask} open={openSource}/></div>
           :room.view==='atlas'?<Atlas room={room} reveal={reveal} update={update} open={openSource} ask={ask}
             change={(edit,silent)=>{if(!silent)remember(room);setRoom(edit);}} onAction={action}/>
           :selected&&room.view==='ink'?<>

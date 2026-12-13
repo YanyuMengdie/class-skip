@@ -47,7 +47,7 @@ export function combineTable(raw:Data,blocks:Block[],pages:Record<string,Page>):
   const origins=Array.isArray(raw.origins)?raw.origins:[];
   const used=new Set<string>();
   rows.slice(1).forEach((_,i)=>{
-    const ids=origins[i+1];
+    const ids=origins.length===rows.length-1?origins[i]:origins[i+1];
     if(!Array.isArray(ids))return;
     for(const b of blocks.filter(b=>ids.includes(b.id))){
       used.add(b.id);
@@ -61,7 +61,7 @@ export function combineTable(raw:Data,blocks:Block[],pages:Record<string,Page>):
 }
 
 export function directCommand(request:string){
-  if(/全部显示|显示全部|显示所有|恢复全部|回到全图/.test(request))return 'show';
+  if(/^(?:请|帮我|请帮我)?(?:全部显示|显示全部|显示所有|恢复全部|回到全图|全局视图)(?:的)?(?:板书|内容|模块|卡片|图层)?[。！! ]*$/.test(request.trim()))return 'show';
   if(/重连|擦掉.{0,8}连线/.test(request))return 'reconnect';
   if(/按.{0,3}(掌握|熟练)/.test(request))return 'mastery';
   if(/按.{0,3}(讲义|课件|章节|lecture|pdf)/i.test(request))return 'lecture';
@@ -118,13 +118,14 @@ export async function runStudy(r:Room,request:string,spec:StudySpec,all:Record<s
   const selected=r.board.filter(b=>chosen?.includes(b.id));
   const editing=task==='merge'||task==='organize';
   const direct=task==='organize'&&directCommand(request);
+  if(direct==='show')return room=>atlasCommand(room,'show');
   if(direct)return organize([{command:direct}],r.board);
   const relevant=chosen?selected:editing?r.board:!spec.doc&&!spec.weak&&/刚才|这[个道一]|当前|再来|再出|考考我/.test(request)?r.board.filter(b=>b.id===r.focus):[];
   const blocks=relevant.filter(b=>!b.cite||enabled.some(d=>d.id===b.cite!.doc)&&(editing||docs.has(b.cite.doc)));
   if(!editing&&!Object.keys(pages).length&&spec.doc&&!context.regionImage)throw Error('所选讲义没有可用的文字，试试框选原页出题。');
   if((editing||chosen)&&!blocks.length)throw Error('请先选中板书，并勾选对应的讲义。');
   const detail=blocks.map(b=>({...snippet(b,Math.min(6000,Math.floor(44000/blocks.length))),
-    selected:active?.includes(b.id),hidden:r.atlas?.hidden?.includes(b.id)}));
+    selected:global?undefined:active?.includes(b.id),hidden:r.atlas?.hidden?.includes(b.id)}));
   const weak=spec.weak?r.board.filter(b=>!chosen||chosen.includes(b.id)).flatMap(b=>b.study?.type==='quiz'?summary(b.study).weak:[])
     .filter(q=>!q.cite||docs.has(q.cite.doc)):[];
   const weakCards=spec.weak?r.board.filter(b=>!chosen||chosen.includes(b.id)).flatMap(b=>b.study?.type==='flashcard'?deckSummary(b.study).weak:[])
@@ -147,7 +148,11 @@ export async function runStudy(r:Room,request:string,spec:StudySpec,all:Record<s
     if(task==='organize')return organize(ops,blocks);
     const table=ops[0]&&combineTable(ops[0],blocks,pages);
     if(!table)throw Error('这张表不完整，原板书已保留。');
-    const ids=table.originals??[];
+    // A global or explicit selection defines the sources even when the tutor
+    // omits a row attribution. Keep decks and assessments visible.
+    const full=chosen||global;
+    const ids=full?blocks.map(b=>b.id):table.originals??[];
+    table.originals=ids;
     return room=>{
       const hide=room.board.filter(b=>ids.includes(b.id)&&!b.locked&&!b.study).map(b=>b.id);
       return insertBlock(atlasCommand(room,'hide',hide),table,ids);
