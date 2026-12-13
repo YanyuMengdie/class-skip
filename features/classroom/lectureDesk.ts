@@ -1,5 +1,6 @@
 import type {Cite, Material, Page, Room} from './lesson';
 import type {LectureSelection} from './LectureViewer';
+import {includeNote,type NoteRequest} from './notePrompt';
 
 export const layouts={
   three:'三栏对照', read:'原文＋对话', study:'原文＋白板', old:'对话＋白板', talk:'仅对话',
@@ -59,10 +60,10 @@ export function followSource(r:Room,cite?:Cite):Room{
 }
 
 type SourceContext={source:string;page:number;name:string;quote?:string};
-export type ReadingContext={reading?:SourceContext[]; selection?:SourceContext;regionImage?:string};
+export type ReadingContext={reading?:SourceContext[]; selection?:SourceContext;regionImage?:string;lectureNote?:ReturnType<typeof includeNote>};
 // Guarantee that an explicit crop and the two compared pages have addressable
 // source keys even on long decks where sampling would normally skip them.
-export function includeVisible(r:Room,books:{doc:Material;pages:string[]}[],pages:Record<string,Page>,visible:boolean,selection?:LectureSelection):ReadingContext{
+export function includeVisible(r:Room,books:{doc:Material;pages:string[]}[],pages:Record<string,Page>,visible:boolean,selection?:LectureSelection,note?:NoteRequest):ReadingContext{
   const desk=r.desk??{};
   function include(doc:string,page:number,quote?:string){
     const i=books.findIndex(b=>b.doc.id===doc&&b.doc.enabled);
@@ -84,6 +85,10 @@ export function includeVisible(r:Room,books:{doc:Material;pages:string[]}[],page
     if(context)reading.push(context);
   }
   const result:ReadingContext=reading.length?{reading}:{};
+  if(note){
+    result.lectureNote=includeNote(note,books);
+    include(note.doc,note.page);
+  }
   if(selection){
     const chosen=include(selection.doc,selection.page,selection.text);
     if(!chosen)throw Error('请先勾选框选内容对应的讲义。');

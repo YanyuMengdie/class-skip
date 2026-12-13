@@ -5,7 +5,7 @@ export type View = 'page' | 'canvas' | 'ink';
 export type Material = {id:string; name:string; count:number; enabled:boolean; sessionId?:string};
 export type Book = {pages:string[]; file:File};
 export type Page = {doc:string; page:number; text:string; name:string};
-export type Cite = {doc:string; name:string; page:number; quote:string};
+export type Cite = {doc:string; name:string; page:number; quote:string; note?:{entryId?:string;index?:number}};
 export type Visual = 'flow'|'map'|'table'|'bars'|'note'|'quiz'|'ink';
 export type Action = {
   kind:Visual|'say'|'plan'|'focus'; title:string; text:string; rows:string[][];

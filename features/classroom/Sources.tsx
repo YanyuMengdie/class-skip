@@ -8,8 +8,9 @@ export function SourceLink({cite,refs,open,compact=false}:{cite?:Cite;refs?:Cite
   const links=refs?.length?refs:cite?[cite]:[];
   if(!links.length)return null;
   return <span className="cr-sources">{links.map((c,i)=><button key={i} type="button" className="cr-source"
-    aria-label={'打开 '+c.name+' 第 '+c.page+' 页'} title={c.name+' · P'+c.page+'\n'+c.quote} onClick={()=>open(c)}>
-    {!compact&&<FileText size={13}/>}<span>{compact?lectureLabel(c.name):c.name}</span> · P{c.page}</button>)}</span>;
+    aria-label={'打开 '+c.name+' 第 '+c.page+' 页'+(c.note?'讲解 '+(c.note.index??''):'')} title={c.name+' · P'+c.page+'\n'+c.quote} onClick={()=>open(c)}>
+    {!compact&&<FileText size={13}/>}<span>{compact?lectureLabel(c.name):c.name}</span> · P{c.page}
+    {c.note&&(' · 讲解'+(c.note.index?' '+String(c.note.index).padStart(2,'0'):''))}</button>)}</span>;
 }
 
 // Historical tables often list just "L06, L07, L09". Offer a lookup without

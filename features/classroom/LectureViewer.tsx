@@ -5,7 +5,9 @@ import {loadPdfDocumentFromFile} from '@/lib/pdf/pdfUtils';
 import type {Book,Material} from './lesson';
 import {lectureLabel} from './citations';
 import {highlightBoxes,jpegCrop,selectedText,textRuns,type Box} from './lectureViewerGeometry';
-import {LectureNotesOverlay,LectureNotesPanel,LectureNotesToggle,useLectureNotes} from './lectureNotes';
+import {LectureNotesPanel,LectureNotesToggle,NoteModes,useLectureNotes} from './lectureNotes';
+import {useHandout} from './Handout';
+import {SlideSplit} from './SlideSplit';
 import './lectureViewer.css';
 
 export type LectureSelection={doc:string;name:string;page:number;text:string;image:string;fullPage?:boolean};
@@ -89,6 +91,7 @@ export function LectureViewer(props:Props){
 }
 
 function Slide({doc,source,notes,page,zoom,highlight,onAsk,overlay,footer,label}:Props&{source:Loaded;notes:ReturnType<typeof useLectureNotes>}){
+  const handout=useHandout(notes,doc,page);
   const canvas=useRef<HTMLCanvasElement>(null),scroll=useRef<HTMLDivElement>(null);
   const [aspect,setAspect]=useState(1);
   const [rendered,setRendered]=useState(false),[failed,setFailed]=useState(false),[retry,setRetry]=useState(0);
@@ -175,19 +178,19 @@ function Slide({doc,source,notes,page,zoom,highlight,onAsk,overlay,footer,label}
       {selecting?<>{region?<><button className="cr-solid" onClick={()=>ask(false)}><MessageCircleQuestion size={15}/>问选区</button>
         <button onClick={()=>ask(true)}><PenLine size={15}/>白板讲这块</button></>:<small>在原文上拖动框选</small>}
         <button onClick={cancel}><X size={15}/>取消</button></>:
-        <><span title={doc.name}>{doc.name}</span>
+        <>{notes.pages.length?<NoteModes notes={notes}/>:<span title={doc.name}>{doc.name}</span>}
           <button onClick={()=>ask(false)} disabled={!rendered}><MessageCircleQuestion size={15}/>问本页</button>
           <button disabled={!rendered} onClick={()=>{setMessage('');setSelecting(true);}}><Scan size={15}/>框选</button></>}
     </div>
     {message&&<div className="cr-lv-status" role="alert">{message}</div>}
-    {notes.picker&&<LectureNotesPanel notes={notes}/>}
-    <div className="cr-lv-scroll" ref={scroll}>
+    <LectureNotesPanel notes={notes}/>
+    <SlideSplit storageKey={'cs:slide-split:'+notes.owner} below={handout.below} slide={<div className="cr-lv-scroll" ref={scroll}>
       {!rendered&&<div className="cr-lv-status" role="status">{failed?'这页未能显示。':'正在绘制原页…'}
         {failed&&<button onClick={()=>setRetry(i=>i+1)}>重试</button>}</div>}
-      <div className="cr-lv-sheet" style={{width:zoom*100+'%',maxWidth:label?zoom*aspect*100+'cqh':undefined,display:rendered?'block':'none'}}>
+      <div className="cr-lv-sheet" style={{width:zoom*100+'%',maxWidth:label||handout.below?zoom*aspect*100+'cqh':undefined,display:rendered?'block':'none'}}>
         <canvas ref={canvas} aria-label={doc.name+' 第 '+page+' 页'}/>
         {highlights.map((box,i)=><span aria-hidden="true" className="cr-lv-match" style={bounds(box)} key={i}/>)}
-        {rendered&&!selecting&&<LectureNotesOverlay notes={notes}/>}{!selecting&&overlay}
+        {rendered&&!selecting&&handout.overlay}{!selecting&&overlay}
         {selecting&&<div className="cr-lv-select" onPointerDown={e=>{
           if(e.button!==0||!e.isPrimary)return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -197,7 +200,7 @@ function Slide({doc,source,notes,page,zoom,highlight,onAsk,overlay,footer,label}
           {selection&&<span style={bounds(selection)}/>}
         </div>}
       </div>
-      {!notes.picker&&<LectureNotesPanel notes={notes}/>}{footer}
-    </div>
+      {footer}
+    </div>}/>
   </>;
 }

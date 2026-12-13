@@ -1,0 +1,104 @@
+.cr-note-modes,.cr-handout-head,.cr-handout-head b,.cr-note-actions,.cr-note-pop,.cr-sticky-head{
+  display:flex;align-items:center;gap:4px
+}
+.cr-note-modes{gap:2px;margin-right:auto}
+.cr-lv-actions .cr-note-modes button{font-size:12px;gap:4px;padding:6px 7px;color:var(--muted)}
+.cr-note-modes button[aria-pressed=true]{color:var(--green)}
+.cr-note-pins{position:absolute;inset:0 auto 0 0;width:27px;z-index:5;overflow-y:auto;scrollbar-width:none}
+.cr-note-pins>div{position:relative;height:100%}
+.cr-root .cr-note-pins button{
+  position:absolute;left:2px;width:22px;height:22px;padding:0;
+  font:600 12px/1 system-ui,sans-serif;border-radius:50%;background:#fff6da;
+  box-shadow:0 1px 4px #73510b1a;border:1px solid #dec078;color:#825814
+}
+.cr-root .cr-note-pins button[aria-pressed=true],.cr-root .cr-note-pins button:hover{background:#f7da88;color:#61430b}
+.cr-sticky-head{justify-content:space-between;margin-bottom:5px;color:var(--green)}
+.cr-sticky-head button{padding:4px}
+.cr-handout{
+  flex:1;display:flex;flex-direction:column;position:relative;min-height:0;background:var(--paper);
+  container-type:inline-size;color:var(--ink);--honey:#96692b
+}
+.cr-handout-head{padding:7px 14px;border-bottom:1px solid var(--line);flex:none}
+.cr-handout-head b{font-size:14px;gap:6px;margin-right:auto;white-space:nowrap}
+.cr-handout-head small{font:600 11px/1.5 system-ui;color:var(--muted);border-radius:5px;background:#f0f3eb;padding:1px 6px}
+.cr-handout-head button{font-size:12px;gap:4px;padding:5px 8px}
+.cr-handout-head .cr-cover{background:#e9f1e8}
+.cr-handout-log,.cr-recall-sheet{
+  min-height:0;flex:1;padding:0 5% 16px;overflow:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#cad4c8 transparent
+}
+.cr-handout-log>article{max-width:760px;border-bottom:1px solid var(--line);margin:auto;padding-bottom:4px}
+.cr-root .cr-note-title{
+  justify-content:flex-start;text-align:left;width:100%;gap:10px;
+  padding:14px 0 9px;white-space:normal;overflow-wrap:anywhere;color:var(--ink);
+  font:650 16px/1.5 Georgia,"Songti SC",SimSun,serif;letter-spacing:.015em
+}
+.cr-root .cr-note-title:hover:not(:disabled){background:transparent;color:var(--green)}
+.cr-note-title>span{font:600 16px/1 Georgia,serif;color:var(--honey);padding-right:9px;border-right:1px solid #dfca9e}
+.cr-note-title svg{margin-left:auto;color:var(--muted)}
+.cr-note-title[aria-expanded=false] svg{transform:rotate(-90deg)}
+.cr-note-title[aria-expanded=false]{margin-bottom:4px}
+.cr-note-content{
+  font-size:15px;line-height:1.75;overflow-wrap:anywhere;user-select:text;cursor:text;
+  white-space:normal;overflow-x:auto;scrollbar-width:thin
+}
+.cr-note-content :is(h1,h2,h3,h4,h5,h6){color:var(--green);font-size:1.03em;font-weight:650;margin:10px 0 4px}
+.cr-note-content :is(p,ul,ol,pre,blockquote){margin:0 0 .58em}
+.cr-note-content :is(ul,ol){padding-left:1.55em;list-style:revert}
+.cr-note-content li{margin:.14em 0}
+.cr-note-content :is(ul,ol) :is(ul,ol){margin-bottom:.15em}
+.cr-note-content :is(strong,b){color:var(--green);font-weight:650}
+.cr-note-content :is(blockquote,pre){padding:5px 10px;background:#f8f7ed;border-left:3px solid #cfb575}
+.cr-note-content pre{white-space:pre-wrap}
+.cr-note-content mark{color:var(--green);background:linear-gradient(transparent 55%,#f7e4a7 55%)}
+.cr-note-content table{width:100%;border-collapse:collapse;font-size:.93em;line-height:1.55;text-align:left;margin:3px 0 .8em}
+.cr-note-content :is(td,th){border:1px solid var(--line);min-width:min(6em,22cqw);padding:7px 10px;vertical-align:top}
+.cr-note-content :is(td,th) p:last-child{margin:0}
+.cr-note-content th{background:#e6efe6;color:var(--green);font-weight:650}
+.cr-note-content td:first-child{font-weight:550}
+.cr-note-content .katex-display{overflow:auto;padding:5px 0}
+.cr-note-content .katex{font-size:1.09em}
+.cr-note-content .katex .katex{font-size:inherit}
+.cr-note-content::selection,.cr-note-content ::selection{background:#ede1bf}
+.cr-note-actions{flex-wrap:wrap;margin:3px 0 6px;gap:2px}
+.cr-note-actions button,.cr-note-pop button{color:var(--green);padding:5px 7px;font-size:12px;gap:4px}
+.cr-note-actions button{color:#536f60}
+.cr-handout .cr-note-review{display:flex;margin:13px auto 0;background:#f2f5ed}
+.cr-note-pop{
+  position:absolute;z-index:9;transform:translateX(-50%);background:var(--paper);padding:3px;gap:1px;
+  border:1px solid var(--line);border-radius:10px;box-shadow:0 5px 18px #163e2726;max-width:100%
+}
+.cr-note-pop button:first-child{background:var(--green);color:white}
+.cr-root .cr-note-pop button:first-child:hover{background:#347563}
+.cr-recall-sheet{padding:16px;text-align:center;align-content:center;line-height:1.75}
+.cr-recall-sheet>svg{display:block;margin:0 auto 8px;color:var(--green)}
+.cr-recall-sheet b{font:650 17px/1.55 Georgia,"Songti SC",SimSun,serif}
+.cr-recall-sheet p{margin:6px auto;color:var(--muted);overflow-wrap:anywhere}
+.cr-recall-sheet .cr-recall-hint{color:var(--honey)}
+.cr-recall-sheet button{margin:6px 4px;border:1px solid var(--line)}
+.cr-note-attachment{padding-left:10px}
+.cr-note-attachment details{flex:1;min-width:0;max-height:125px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.cr-note-attachment summary{list-style:revert;cursor:pointer;color:var(--green);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.cr-note-attachment details[open] summary{white-space:normal}
+@container(max-width:530px){
+  .cr-lv-actions .cr-note-modes svg{display:none}
+  .cr-lv-actions .cr-note-modes button{padding-inline:6px}
+  .cr-handout .cr-note-content{font-size:14px}
+}
+@container(max-width:430px){
+  .cr-lv-actions:has(.cr-note-modes){gap:1px;padding-inline:5px}
+  .cr-lv-actions:has(.cr-note-modes) button{font-size:12px;gap:3px;padding-inline:5px}
+  .cr-handout-head{gap:2px;padding:6px 8px}
+  .cr-handout-head button{padding-inline:5px}
+  .cr-handout-log{padding-inline:13px}
+  .cr-root .cr-note-title{font-size:15px}
+  .cr-note-content :is(td,th){padding:6px}
+}
+@container(max-width:365px){
+  .cr-handout-head button svg,.cr-lv-actions:has(.cr-note-modes) button svg,.cr-note-pop button:not(:last-child) svg{display:none}
+  .cr-note-actions button{padding-inline:5px}
+  .cr-note-modes,.cr-lv-actions:has(.cr-note-modes){gap:0}
+}
+@media(pointer:coarse){
+  .cr-handout-head button,.cr-note-actions button,.cr-note-pop button{min-height:36px}
+}

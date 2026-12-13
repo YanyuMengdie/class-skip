@@ -9,6 +9,8 @@ import {demo, penDemo, teach} from './transport';
 import {Board, Card} from './Board';
 import {FindLecture,SourceLink} from './Sources';
 import {LectureNotesProvider} from './lectureNotes';
+import {RequestNote} from './Handout';
+import {noteDraft,type NoteRequest} from './notePrompt';
 import {LectureDock} from './LectureDock';
 import {DeskLayout,LayoutPicker} from './DeskLayout';
 import type {LectureSelection} from './LectureViewer';
@@ -64,6 +66,8 @@ export default function Classroom({owner,files,language,back}:Props){
   const [panel,setPanel]=useState(!narrow()&&window.innerWidth>1120);
   const [compact,setCompact]=useState(narrow),[mobile,setMobile]=useState<Pane>('talk');
   const [max,setMax]=useState<Pane>(),[lookup,setLookup]=useState<{q:string}>(),[selection,setSelection]=useState<LectureSelection>();
+  const [attachedNote,setAttachedNote]=useState<NoteRequest>();
+  const [returnNote,setReturnNote]=useState<Cite>();
   const [reveal,setReveal]=useState(0);
   const mode=currentLayout(room),single=compact?mobile:max;
   const visible=(p:Pane)=>single?single===p:panes[mode].includes(p);
@@ -105,6 +109,7 @@ export default function Classroom({owner,files,language,back}:Props){
   }
   function openSource(c:Cite){
     showPane('reader');setLookup(undefined);
+    setReturnNote(c.note?{...c}:undefined);
     change(d=>moveTo(d,room.docs,c.doc,c.page,c.quote,d.secondary===c.doc?'secondary':'primary'));
   }
   function findLecture(q:string){
@@ -112,7 +117,8 @@ export default function Classroom({owner,files,language,back}:Props){
   }
   function switchRoom(next:Room){
     setSeek(undefined);
-    setRoom(next);setMax(undefined);setMobile('talk');setLookup(undefined);setSelection(undefined);
+    setReturnNote(undefined);
+    setRoom(next);setMax(undefined);setMobile('talk');setLookup(undefined);setSelection(undefined);setAttachedNote(undefined);
     setError('');setNote(false);setNoteText('');undo.current=[];setCanUndo(false);
     if(narrow()||next.docs.length)setPanel(false);
   }
@@ -229,8 +235,31 @@ export default function Classroom({owner,files,language,back}:Props){
     setRoom(r=>({...r,focus:b.id,draft:'关于「'+(b.title||b.text.slice(0,36))+'」，'+r.draft}));
     setTimeout(()=>input.current?.focus(),50);
   }
+  function askNote(n:NoteRequest){
+    if(busy)stop();
+    showPane('talk');setSelection(undefined);setAttachedNote(n);setError('');
+    const draft=noteDraft(n);
+    setRoom(r=>{
+      const old=attachedNote?noteDraft(attachedNote):'';
+      const screenshotPrompt=selection&&['请在手写白板上讲解这部分内容。','请讲讲这一页。','请帮我讲清楚框选的部分。'].includes(r.draft);
+      const prior=screenshotPrompt?'':old&&r.draft.startsWith(old)?r.draft.slice(old.length):r.draft;
+      return {...r,draft:prior.trim()?draft+' '+prior.trim():draft};
+    });
+    setTimeout(()=>{
+      input.current?.focus();
+      if(n.action==='ask'&&input.current?.value===draft)input.current.select();
+    },50);
+  }
+  function removeNote(){
+    if(attachedNote){
+      const auto=noteDraft(attachedNote);
+      setRoom(r=>r.draft.startsWith(auto)?{...r,draft:r.draft.slice(auto.length).trimStart()}:r);
+    }
+    setAttachedNote(undefined);
+  }
   function askRegion(s:LectureSelection,ink:boolean){
     if(busy)stop();
+    removeNote();
     showPane('talk');setSelection(s);setError('');
     setRoom(r=>({...r,...(ink?{preferred:'ink' as const,view:'ink' as const}:{}),
       draft:r.draft||(ink?'请在手写白板上讲解这部分内容。':s.fullPage?'请讲讲这一页。':'请帮我讲清楚框选的部分。')}));
@@ -242,20 +271,22 @@ export default function Classroom({owner,files,language,back}:Props){
     showPane('talk');
     if(pair.some(doc=>!doc?.enabled)){setError('请在资料栏同时勾选要对照的两份讲义。');setPanel(true);return;}
     const names=pair.map(doc=>doc!.name+' 第 '+position(d,doc!.id).page+' 页').join(' 和 ');
-    setSelection(undefined);setError('');
+    removeNote();setSelection(undefined);setError('');
     setRoom(r=>({...r,draft:'请对照 '+names+'，讲清楚两页的联系和区别。'+r.draft}));
     setTimeout(()=>input.current?.focus(),50);
   }
-  async function send(raw:string,example=false,region?:LectureSelection){
+  async function send(raw:string,example=false,region?:LectureSelection,handout?:NoteRequest){
     const request=raw.trim();
     if(!request||!ready||upload)return;
     if(!example&&room.docs.length&&!enabled.length){setError('请在资料栏勾选至少一份 PDF。');setPanel(true);return;}
     if(region&&!enabled.some(doc=>doc.id===region.doc)){setError('请勾选截图所在的讲义后再发送。');setPanel(true);return;}
+    if(handout&&!enabled.some(doc=>doc.id===handout.doc)){setError('请勾选这条讲解所在的讲义后再发送。');setPanel(true);return;}
     const interrupted=!!running.current;
     running.current?.abort();
     const ctl=new AbortController();running.current=ctl;
     setBusy(true);setError('');setPreview(undefined);
     if(region)setSelection(undefined);
+    if(handout)setAttachedNote(undefined);
     if(narrow())setPanel(false);
     freeze(false);setLive(undefined);setSeek(undefined);
     const start=example?{...emptyRoom(),preferred:room.preferred,view:room.view}:room;
@@ -263,11 +294,14 @@ export default function Classroom({owner,files,language,back}:Props){
     remember(start);
     const force=/用手写白板|换成手写|切到手写|用手写板书|use handwriting/i.test(request)?'ink':/用画布|换成画布|切到画布|无限画布|use canvas/i.test(request)?'canvas':
       /用讲义页|切到讲义|换成讲义|use page/i.test(request)?'page':/自动选择|自动模式/.test(request)?'auto':start.preferred;
+    const wantsBoard=force==='ink'||handout?.action==='quiz'||handout?.action==='ink';
     const next:Room={...start,preferred:force,view:force==='auto'?start.view:force,name:start.name||request.slice(0,30),
       draft:'',messages:[...start.messages,...(interrupted?[{role:'system' as const,text:'已打断上一段，保留完成的板书。'}]:[]),
-        {role:'user',text:request,cite:region?{doc:region.doc,name:region.name,page:region.page,quote:region.text.slice(0,120)}:undefined}]};
-    if(force==='ink')setMax(undefined);
-    setRoom(force==='ink'?withPane(next,'board'):next);
+        {role:'user',text:request,cite:region?{doc:region.doc,name:region.name,page:region.page,quote:region.text.slice(0,120)}:
+          handout?{doc:handout.doc,name:handout.name,page:handout.page,quote:'',
+            note:{entryId:handout.entryId,index:handout.index}}:undefined}]};
+    if(wantsBoard)setMax(undefined);
+    setRoom(wantsBoard?withPane(next,'board'):next);
     try{
       const books=await Promise.all(start.docs.filter(d=>d.enabled).map(async doc=>{
         const book=await store.read(doc.id);
@@ -276,8 +310,8 @@ export default function Classroom({owner,files,language,back}:Props){
       }));
       const pages=excerpts(books,[start.plan[start.step],start.board.find(b=>b.id===start.focus)?.title,request].join(' '));
       if(ctl.signal.aborted)return;
-      const context=includeVisible(start,books,pages,compact||visible('reader'),region);
-      if(books.length&&!Object.keys(pages).length&&!context.regionImage)throw Error('这些讲义没有文字层，请在原文里框选或选择整页提问。');
+      const context=includeVisible(start,books,pages,compact||visible('reader'),region,handout);
+      if(books.length&&!Object.keys(pages).length&&!context.regionImage&&!context.lectureNote)throw Error('这些讲义没有文字层，请在原文里框选或选择整页提问。');
       const first=Object.values(pages).find(p=>p.text.length>=40);
       if(first)setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
       const seq=example?(force==='ink'?penDemo:demo):teach({...start,preferred:force},request,pages,language,ctl.signal,context);
@@ -304,7 +338,7 @@ export default function Classroom({owner,files,language,back}:Props){
         }
         setRoom(prev=>followSource(applyAction(prev,beat,id),beat.cite));
         if(action.kind!=='plan'&&action.kind!=='say'){
-          if(narrow()&&!openedMobileBoard&&(pen||force==='ink'&&action.kind==='quiz')){
+          if(narrow()&&!openedMobileBoard&&(pen||wantsBoard&&action.kind==='quiz')){
             openedMobileBoard=true;setMobile('board');
           }
           if(!start.board.length&&window.innerWidth<1400)setPanel(false);
@@ -326,8 +360,9 @@ export default function Classroom({owner,files,language,back}:Props){
       }
     }catch(e){
       if(!ctl.signal.aborted){
-        if(region){
+        if(region||handout){
           setSelection(region);
+          setAttachedNote(handout);
           setRoom(r=>r.draft?r:{...r,draft:request});
         }
         setError((e instanceof Error?e.message:'请求失败')+' 可以重新发送，已写好的内容会保留。');
@@ -337,7 +372,7 @@ export default function Classroom({owner,files,language,back}:Props){
     }
   }
   if(!ready)return <div className="cr-root">正在打开课堂…</div>;
-  return <LectureNotesProvider key={owner} owner={owner} files={files}><FindLecture.Provider value={findLecture}>
+  return <LectureNotesProvider key={owner} owner={owner} files={files} target={returnNote} onLocated={()=>setReturnNote(undefined)}><FindLecture.Provider value={findLecture}><RequestNote.Provider value={askNote}>
     <div className="cr-root" data-preserve-language="true"
       onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}}
       onDrop={e=>{e.preventDefault();void add([...e.dataTransfer.files]);}}>
@@ -431,9 +466,16 @@ export default function Classroom({owner,files,language,back}:Props){
             <button onClick={()=>void send('继续教学主线，接着上次停下的地方，讲下一步。')}><Play size={13}/>继续主线</button>
             <button onClick={()=>void send('用一个简单的例子再讲一遍刚才的重点。')}>换个例子</button>
             <button onClick={()=>void send('围绕刚才的内容出一道新选择题让我试试。')}>考考我</button>
-            {error&&!selection&&<button onClick={()=>void send([...room.messages].reverse().find(m=>m.role==='user')?.text||'继续')}>重试</button>}
+            {error&&!selection&&!attachedNote&&<button onClick={()=>void send([...room.messages].reverse().find(m=>m.role==='user')?.text||'继续')}>重试</button>}
           </div>}
-          <form className="cr-input" onSubmit={e=>{e.preventDefault();void send(room.draft,false,selection);}}>
+          <form className="cr-input" onSubmit={e=>{e.preventDefault();void send(room.draft,false,selection,attachedNote);}}>
+            {attachedNote&&<div className="cr-attachment cr-note-attachment">
+              <BookOpen size={16}/><details>
+                <summary>{attachedNote.name} · P{attachedNote.page} · {attachedNote.title}</summary>
+                {attachedNote.text.slice(0,8000)}
+              </details>
+              <button type="button" aria-label="移除讲解" onClick={removeNote}><X size={15}/></button>
+            </div>}
             {selection&&<div className="cr-attachment">
               <img alt="待发送的讲义截图" src={selection.image}/>
               <span>{selection.name} · P{selection.page}<br/>发送时将附上{selection.fullPage?'整页':'框选'}截图</span>
@@ -441,7 +483,7 @@ export default function Classroom({owner,files,language,back}:Props){
             </div>}
             <textarea ref={input} rows={2} maxLength={4000} aria-label="给老师发消息" value={room.draft}
               onChange={e=>setRoom(r=>({...r,draft:e.target.value}))}
-              onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send(room.draft,false,selection);}}}
+              onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send(room.draft,false,selection,attachedNote);}}}
               placeholder={busy?'想打断老师？直接输入并发送…':'说说想学什么，或让我画出来…'}/>
             <div className="cr-row">
               <button type="button" onClick={()=>setLibrary(true)} disabled={blocked}><BookOpen size={15}/>{enabled.length?enabled.length+' 份资料':'添加资料'}</button>
@@ -452,7 +494,7 @@ export default function Classroom({owner,files,language,back}:Props){
               <button className="cr-solid" disabled={!room.draft.trim()||!!upload} aria-label="发送">{busy&&'打断并提问'}<ArrowUp size={17}/></button>
             </div>
           </form>
-          <small>内置 Gemini · {selection?'发送截图和勾选资料的相关文字':enabled.length?'发送选中资料的相关文字，请核对原页':'未选讲义，将按通用知识讲解'}</small>
+          <small>内置 Gemini · {attachedNote?(attachedNote.text.length>8000?'将附上讲解前 8000 字及相关原文':'将附上所选讲解及相关原文'):selection?'发送截图和勾选资料的相关文字':enabled.length?'发送选中资料的相关文字，请核对原页':'未选讲义，将按通用知识讲解'}</small>
         </div>
         </>}
         board={<>
@@ -510,5 +552,5 @@ export default function Classroom({owner,files,language,back}:Props){
         </div>
       </section>
     </div>}
-  </div></FindLecture.Provider></LectureNotesProvider>;
+  </div></RequestNote.Provider></FindLecture.Provider></LectureNotesProvider>;
 }

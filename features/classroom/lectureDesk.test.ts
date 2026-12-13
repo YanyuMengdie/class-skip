@@ -85,6 +85,16 @@ describe('lecture navigation',()=>{
 });
 
 describe('visible lecture context',()=>{
+  it('includes only an explicitly attached note and keeps its original page after navigation',()=>{
+    const pages:Record<string,Page>={};
+    const note={doc:b.id,name:b.name,page:3,index:1,text:'selected words',title:'example',action:'quiz' as const};
+    expect(includeVisible(room(),books,pages,true)).not.toHaveProperty('lectureNote');
+    expect(pages).not.toHaveProperty('D2P3');
+    const context=includeVisible(room(),books,pages,true,undefined,note);
+    expect(context.lectureNote).toMatchObject({source:'D2P3',text:note.text,action:'quiz'});
+    expect(pages.D2P3).toEqual({doc:b.id,name:b.name,page:3,text:'trial two'});
+    expect(pages.D1P2.text).toBe('trial one');
+  });
   it('indexes both compared pages by enabled book order even when sampling omitted them',()=>{
     const pages:Record<string,Page>={};
     const r={...room(),desk:{...desk,secondary:b.id}};

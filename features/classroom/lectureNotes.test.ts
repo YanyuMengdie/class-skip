@@ -11,6 +11,13 @@ const doc={id:'C',name:'slides.pdf'};
 
 describe('original lecture notes',()=>{
   beforeEach(()=>vi.resetAllMocks());
+  it('numbers notes top to bottom then left to right without moving the originals',()=>{
+    const sticky=[{id:'a',text:'bottom',x:5,y:80},{id:'b',text:'right',x:30,y:15},
+      {id:'c',text:'left',x:12,y:15},{id:'d',text:'   ',x:2,y:3}];
+    const data={hash:'hash',fileName:doc.name,annotations:{'slide-hash-0':sticky}};
+    expect(pageNotes(data,1).sticky.map(s=>s.id)).toEqual(['c','b','a']);
+    expect(sticky.map(s=>s.id)).toEqual(['a','b','c','d']);
+  });
   it('separates active library PDFs by owner and storage scope',()=>{
     const active={...first,type:'file' as const,parentId:null,createdAt:1};
     const local={...active,id:'local:1',userId:'local'};
