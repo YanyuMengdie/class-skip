@@ -1,6 +1,7 @@
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ChevronLeft,ChevronRight,Pause,Play,RotateCcw,ZoomIn,ZoomOut,MessageCircleQuestion,Lock,LockOpen} from 'lucide-react';
 import {PassageReply} from '@/features/reader/skim/PassageReply';
+import {SourceLink} from './Sources';
 import {connector,inkDuration,place,type InkStep,type Label} from './ink';
 import type {Block,Cite} from './lesson';
 
@@ -159,7 +160,7 @@ export function InkBoard({block,live,pause,paused,seek,ask,update,open,busy}:Pro
     </div>
     <div className="cr-ink-caption" aria-live="polite">
       <PassageReply text={step.text||block.title}/>
-      {source&&<button className="cr-source" title={source.quote} onClick={()=>open(source)}><span>{source.name}</span> · P{source.page}</button>}
+      <SourceLink cite={source} refs={step.refs} open={open}/>
     </div>
     <div className="cr-ink-play">
       {busy?<button className="cr-solid" onClick={pause}>{paused?<><Play size={14}/>继续板书</>:<><Pause size={14}/>暂停板书</>}</button>:<>

@@ -1,10 +1,11 @@
 import { authenticatedApiFetch } from '@/services/authenticatedApi';
+import type {ReadingContext} from './lectureDesk';
 import { actionDecoder, parseAction, prompt, type Action, type Page, type Room } from './lesson';
 
-export async function* teach(r:Room, request:string, pages:Record<string,Page>, language:string, signal:AbortSignal) {
+export async function* teach(r:Room, request:string, pages:Record<string,Page>, language:string, signal:AbortSignal,context?:ReadingContext) {
   const response=await authenticatedApiFetch('/api/reading/gemini',{
     method:'POST',signal,headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({profile:'classroom',lesson:prompt(r,request.slice(0,5000),pages,language)})
+    body:JSON.stringify({profile:'classroom',lesson:prompt(r,request.slice(0,5000),pages,language,context)})
   });
   if(!response.ok || !response.body) throw Error(response.status===429?'模型请求过多，请稍后重试。':response.status===503?'内置模型尚未配置。':'暂时无法连接课堂，请重试。');
   const decoder=actionDecoder();

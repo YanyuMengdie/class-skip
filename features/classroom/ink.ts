@@ -1,6 +1,6 @@
 import type {Action, Block, Cite, Room} from './lesson';
 
-export type InkStep={id:string; text:string; rows:string[][]; cite?:Cite};
+export type InkStep={id:string; text:string; rows:string[][]; cite?:Cite; refs?:Cite[]};
 const verbs=new Set(['write','arrow','circle','underline','highlight','point','erase','stroke']);
 const colors=new Set(['ink','green','red','blue','gold']);
 const key=(s:string)=>s?.trim().slice(0,36);
@@ -37,13 +37,13 @@ export function appendInk(r:Room,a:Action,id:string):Room{
   }
   for(const step of steps)step.rows.forEach(accept);
   const rows=a.rows.filter(accept);
-  if(!rows.length)return a.text?{...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite}]}:r;
+  if(!rows.length)return a.text?{...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite,refs:a.refs}]}:r;
   const block:Block={...a,id:sheet?.id??id,title:sheet?.title||a.title||'课堂板书',
     x:sheet?.x??(r.board.length%2)*425,y:sheet?.y??Math.floor(r.board.length/2)*630,
-    steps:[...steps,{id,text:a.text,rows,cite:a.cite}],rows,text:''};
+    steps:[...steps,{id,text:a.text,rows,cite:a.cite,refs:a.refs}],rows,text:''};
   return {...r,view:r.preferred==='auto'?'ink':r.preferred,focus:block.id,
     board:sheet?r.board.map(b=>b===sheet?block:b):[...r.board,block],
-    messages:[...r.messages,{role:'teacher',text:a.text||block.title,block:block.id,stepId:id,cite:a.cite}]};
+    messages:[...r.messages,{role:'teacher',text:a.text||block.title,block:block.id,stepId:id,cite:a.cite,refs:a.refs}]};
 }
 
 export function inkContext(block:Block){

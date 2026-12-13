@@ -1,44 +1,11 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import { ReactFlow, ReactFlowProvider, Background, Controls, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowDown, Check, Eye, EyeOff, FileText, GripHorizontal, Lock, LockOpen, MessageCircleQuestion, Pencil, X } from 'lucide-react';
+import { ArrowDown, Check, Eye, EyeOff, GripHorizontal, Lock, LockOpen, MessageCircleQuestion, Pencil } from 'lucide-react';
 import { PassageReply } from '@/features/reader/skim/PassageReply';
-import { loadPdfDocumentFromFile } from '@/lib/pdf/pdfUtils';
-import type {Block, Book, Cite, Room} from './lesson';
+import type {Block, Cite, Room} from './lesson';
 import { Drawing } from './InkBoard';
-
-export function SourceLink({cite,open}:{cite?:Cite;open:(c:Cite)=>void}) {
-  return cite?<button type="button" className="cr-source" title={cite.quote} onClick={()=>open(cite)}>
-    <FileText size={13}/><span>{cite.name}</span> · P{cite.page}</button>:null;
-}
-
-export function Original({cite,read,close}:{cite:Cite;read:(id:string)=>Promise<Book|undefined>;close:()=>void}){
-  const ref=useRef<HTMLCanvasElement>(null);
-  const [msg,setMsg]=useState('正在打开原页…');
-  useEffect(()=>{
-    let gone=false;
-    async function show(){
-      const book=await read(cite.doc);
-      if(!book) throw Error();
-      const pdf=await loadPdfDocumentFromFile(book.file);
-      try{
-        const page=await pdf.getPage(cite.page);
-        if(gone) return;
-        const viewport=page.getViewport({scale:Math.min(3,1800/page.getViewport({scale:1}).width)});
-        const canvas=ref.current!;
-        canvas.width=viewport.width;canvas.height=viewport.height;
-        await page.render({canvas,canvasContext:canvas.getContext('2d')!,viewport}).promise;
-        if(!gone) setMsg('');
-      } finally {await pdf.destroy();}
-    }
-    void show().catch(()=>{if(!gone)setMsg('这份原文已移除或无法读取。');});
-    return ()=>{gone=true;};
-  },[cite,read]);
-  return <div className="cr-original">
-    <header><b>{cite.name} · P{cite.page}</b><button onClick={close}><X size={17}/>回到课堂</button></header>
-    <blockquote>{cite.quote}</blockquote>{msg}<canvas ref={ref} aria-label="讲义原页"/>
-  </div>;
-}
+import { SourceLink, TableSources } from './Sources';
 
 type Props={
   room:Room; reveal:number; update:(b:Block)=>void; open:(c:Cite)=>void; ask:(b:Block)=>void;
@@ -66,7 +33,10 @@ export function Card({b,active,canvas,update,open,ask}:CardProps) {
       {recall?<button className="cr-mask" onClick={()=>setRecall(false)}>试着复述，再点这里核对</button>:<>
         {b.steps&&<Drawing steps={b.steps}/>}
         {b.kind==='table'&&<div className="cr-scroll"><table><tbody>{b.rows.map((r,i)=>
-          <tr key={i} style={{animationDelay:i*110+'ms'}}>{r.map((v,j)=><td key={j}><PassageReply text={v}/></td>)}</tr>)}</tbody></table></div>}
+          <tr key={i} style={{animationDelay:i*110+'ms'}}>{r.map((v,j)=><td key={j}>
+            <PassageReply text={v}/>
+            {i>0&&<TableSources text={v} term={r[0]} refs={b.refs?.filter(c=>c.row===i&&c.col===j)??[]} open={open}/>}
+          </td>)}</tr>)}</tbody></table></div>}
         {(b.kind==='flow'||b.kind==='map')&&<div className={'cr-steps '+b.kind}>
           {b.rows.map(([label,detail],i)=><div key={i} style={{animationDelay:i*170+'ms'}}>
             {b.kind==='flow'&&i>0&&<ArrowDown size={17}/>}<div><b>{label}</b>{detail&&<PassageReply text={detail}/>}</div>
@@ -83,7 +53,7 @@ export function Card({b,active,canvas,update,open,ask}:CardProps) {
           <textarea autoFocus maxLength={2000} value={draft} onChange={e=>setDraft(e.target.value)}/><button>保存并锁定</button>
         </form>:b.text&&(!quiz||answered)&&<div className="cr-rich"><PassageReply text={b.text}/></div>}
         {quiz&&answered&&<button onClick={()=>update({...b,answer:undefined})}>再试一次</button>}
-        <SourceLink cite={b.cite} open={open}/>
+        <SourceLink cite={b.refs?.length?undefined:b.cite} refs={b.refs?.filter(c=>c.row===undefined)} open={open}/>
       </>}
     </section>
   </article>;

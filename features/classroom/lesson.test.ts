@@ -1,6 +1,6 @@
 import { describe,it,expect } from 'vitest';
 import { actionDecoder, applyAction, emptyRoom, excerpts, parseAction, prompt, type Action } from './lesson';
-import { geminiDeltas } from '../../server/lessonStream';
+import { geminiDeltas, streamLesson } from '../../server/lessonStream';
 
 const note:Action={kind:'note',text:'a { "quoted" } with \\ braces',rows:[],target:'',title:'first',view:'page'};
 const doc={id:'one',name:'A.pdf',count:2,enabled:true};
@@ -52,5 +52,26 @@ describe('classroom',()=>{
   it('does not report success on truncated provider responses',async()=>{
     const body=new Response('data: {"candidates":[]}\n\n').body!;
     await expect(geminiDeltas(body).next()).rejects.toThrow('Interrupted');
+  });
+  it('passes the explicit JPEG crop separately from text in ink lessons',async()=>{
+    const data=Buffer.from([255,216,255,224,1,2,3,4,255,217]).toString('base64');
+    const lesson={layout:'ink',selection:{source:'D1P2'},regionImage:'data:image/jpeg;base64,'+data};
+    let sent=false;
+    await streamLesson('test',JSON.stringify(lesson),new AbortController().signal,async(_,init)=>{
+      const {contents,generationConfig}=JSON.parse(String(init?.body));
+      const [text,image]=contents[0].parts;
+      expect(JSON.parse(text.text)).toEqual({layout:'ink',selection:lesson.selection});
+      expect(image.inlineData).toEqual({mimeType:'image/jpeg',data});
+      expect(generationConfig.responseJsonSchema.items.properties.kind.enum).toContain('ink');
+      sent=true;
+      return new Response('test');
+    });
+    expect(sent).toBe(true);
+  });
+  it('rejects unsupported images and oversized lesson text before sending',async()=>{
+    const invalid=[{regionImage:'data:image/png;base64,YQ=='},{regionImage:'data:image/jpeg;base64,YQ=='},{request:'x'.repeat(180001)}];
+    for(const item of invalid){
+      await expect(streamLesson('test',JSON.stringify(item),new AbortController().signal,async()=>{throw Error('unexpected request');})).rejects.toMatchObject({status:400});
+    }
   });
 });

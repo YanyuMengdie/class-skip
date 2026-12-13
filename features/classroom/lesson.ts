@@ -1,17 +1,20 @@
 import {appendInk, inkContext, inkRows, type InkStep} from './ink';
+import {references, type Reference} from './citations';
+import type {Desk, ReadingContext} from './lectureDesk';
 export type View = 'page' | 'canvas' | 'ink';
-export type Material = {id:string; name:string; count:number; enabled:boolean};
+export type Material = {id:string; name:string; count:number; enabled:boolean; sessionId?:string};
 export type Book = {pages:string[]; file:File};
 export type Page = {doc:string; page:number; text:string; name:string};
 export type Cite = {doc:string; name:string; page:number; quote:string};
 export type Visual = 'flow'|'map'|'table'|'bars'|'note'|'quiz'|'ink';
 export type Action = {
   kind:Visual|'say'|'plan'|'focus'; title:string; text:string; rows:string[][];
-  view:View; target:string; cite?:Cite;
+  view:View; target:string; cite?:Cite; refs?:Reference[];
 };
 export type Block = Action & {id:string; x:number; y:number; answer?:number; locked?:boolean; steps?:InkStep[]};
-export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; block?:string; stepId?:string};
+export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; refs?:Reference[]; block?:string; stepId?:string};
 export type Room = {
+  desk?:Desk;
   id:string; name:string; updated:number; docs:Material[]; messages:Message[]; board:Block[];
   plan:string[]; step:number; preferred:View|'auto'; view:View; focus?:string; draft:string;
 };
@@ -21,7 +24,6 @@ export const emptyRoom = ():Room => ({
   preferred:'auto', view:'page', draft:''
 });
 
-const normalize = (s:string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 const terms = (s:string) => [...new Set(s.toLowerCase().match(/[a-z0-9]{3,}|[\p{Script=Han}]{2}/gu) ?? [])];
 
 // Keep a share of the budget for every PDF, including when the query is broad.
@@ -60,10 +62,8 @@ export function parseAction(raw:unknown, pages:Record<string,Page>):Action | und
   const clip=(v:unknown,n=2000)=>typeof v==='string'?v.trim().slice(0,n):'';
   const kind=clip(a.kind) as Action['kind'], title=clip(a.title,240), text=clip(a.text);
   const rows:string[][]=Array.isArray(a.rows)?a.rows.slice(0,12).filter(Array.isArray).map(r=>r.slice(0,6).map(v=>clip(v,500))):[];
-  const page=pages[clip(a.source)], quote=clip(a.quote,350);
-  const cite = page?.text && normalize(quote).length>=4 && normalize(page.text).includes(normalize(quote))
-    ? {doc:page.doc,name:page.name,page:page.page,quote} : undefined;
-  const base={title,text,rows,view:a.view==='canvas'?'canvas' as const:'page' as const,target:clip(a.target,64),cite};
+  const refs=references(raw,pages);
+  const base={title,text,rows,view:a.view==='canvas'?'canvas' as const:'page' as const,target:clip(a.target,64),cite:refs[0],refs};
   switch (kind) {
     case 'ink': {
       const commands=inkRows(rows);
@@ -109,7 +109,7 @@ export function actionDecoder() {
 export function applyAction(r:Room,a:Action,id:string):Room {
   if(a.kind==='ink')return appendInk(r,a,id);
   if(a.kind==='plan') return {...r,plan:a.rows.map(row=>row[0]),step:Math.max(0,Math.min(a.rows.length-1,(Number.parseInt(a.text)||1)-1))};
-  if(a.kind==='say') return {...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite}]};
+  if(a.kind==='say') return {...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite,refs:a.refs}]};
   const target=r.board.find(b=>b.id===a.target);
   if(a.kind==='focus') return target?{...r,focus:target.id}:r;
   const old=target?.locked||target?.kind==='ink'?undefined:target;
@@ -120,10 +120,10 @@ export function applyAction(r:Room,a:Action,id:string):Room {
     messages:[...r.messages,{role:'teacher',text:a.title||a.text.slice(0,50),block:block.id}]};
 }
 
-export function prompt(r:Room, request:string, pages:Record<string,Page>,language:string) {
+export function prompt(r:Room, request:string, pages:Record<string,Page>,language:string,context?:ReadingContext) {
   // Keep page IDs stable for the duration of a response. Do not send file URLs or hidden documents.
   return JSON.stringify({
-    language,request,layout:r.preferred,outline:r.plan,step:r.step+1,focus:r.focus,
+    language,request,layout:r.preferred,outline:r.plan,step:r.step+1,focus:r.focus,...context,
     history:r.messages.slice(-16).map(m=>[m.role,m.text.slice(0,650)]),
     board:[...r.board.filter(b=>b.id!==r.focus).slice(-9),...r.board.filter(b=>b.id===r.focus)].map(b=>({
       id:b.id,locked:!!b.locked,title:b.title,kind:b.kind,content:b.kind==='ink'?inkContext(b):JSON.stringify([b.text,b.rows]).slice(0,1400),answer:b.answer===undefined?null:b.rows[b.answer][0]

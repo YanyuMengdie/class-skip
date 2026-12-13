@@ -16,12 +16,12 @@
 .cr-root small,.cr-side p{font-size:12px;color:var(--muted)}
 .cr-root textarea,.cr-root input:not([type=checkbox]){color:var(--ink);background:var(--paper);outline:none;resize:none;padding:10px;width:100%;border:1px solid var(--line);border-radius:10px;font-size:14px}
 .cr-root input[type=checkbox]{accent-color:var(--green);flex-shrink:0}
-.cr-top,.cr-row,.cr-tools,.cr-tabs,.cr-card header,.cr-original header{display:flex;align-items:center;gap:8px}
+.cr-top,.cr-row,.cr-tools,.cr-tabs,.cr-card header{display:flex;align-items:center;gap:8px}
 .cr-top{padding:10px 18px;border-bottom:1px solid var(--line)}
 .cr-top b{display:flex;gap:9px;align-items:center;font-size:17px;margin:0 12px}
 .cr-title{color:var(--muted);font-size:13px;border-left:1px solid var(--line);padding-left:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
 .cr-top b,.cr-top button{white-space:nowrap}
-.cr-row,.cr-original header{justify-content:space-between}
+.cr-row{justify-content:space-between}
 .cr-body{flex:1;display:flex;min-height:0;position:relative}
 .cr-side{width:244px;flex-shrink:0;display:flex;flex-direction:column;gap:9px;padding:18px 15px;background:#f4f6ef;border-right:1px solid var(--line);overflow:auto}
 .cr-root .cr-drop{border:1px dashed #98ad98;background:#fcfcf7;padding:17px 10px;color:var(--green);overflow-wrap:anywhere}
@@ -38,7 +38,6 @@
 .cr-history button:first-child{display:block;text-align:left;padding:12px 9px}
 .cr-history button+button{color:#78877f}
 .cr-talk{min-width:0;flex:1;display:flex;flex-direction:column;position:relative}
-.cr-talk:has(+.cr-board){flex:.86}
 .cr-log{flex:1;overflow:auto;padding:16px max(5%,calc((100% - 730px)/2)) 24px;scrollbar-width:thin;overflow-wrap:anywhere}
 .cr-intro{min-height:100%;padding:18px 0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:13px}
 .cr-art{width:min(320px,82%);max-height:22vh}
@@ -149,15 +148,10 @@
 .cr-add{padding:12px;background:#fef9e8;display:flex;gap:8px;align-items:center}
 .cr-add button{flex:none}
 .cr-root .cr-shade{display:none}
-.cr-overlay,.cr-original{position:absolute;z-index:16;inset:0}
+.cr-overlay{position:absolute;z-index:16;inset:0}
 .cr-overlay{background:#1e342e55;display:grid;place-items:center}
 .cr-overlay>section{padding:24px;border-radius:18px;width:min(94vw,490px);background:var(--paper);display:flex;flex-direction:column;gap:14px;max-height:85dvh}
 .cr-files{max-height:44dvh}
-.cr-original{background:var(--paper);padding:0 4% 4%;overflow:auto}
-.cr-original header{position:sticky;top:0;z-index:5;background:var(--paper);padding:10px}
-.cr-original button{flex:none}
-.cr-original blockquote{border-left:3px solid #d9b671;padding:10px;background:#faf6e9;margin:16px 0}
-.cr-original canvas{width:100%;max-width:1150px;margin:auto;box-shadow:0 4px 20px #21383422}
 @keyframes cr-grow{from{transform:scaleX(0)}}
 @keyframes cr-fade{from{opacity:.3}}
 @keyframes cr-appear{from{opacity:0;transform:translateY(5px)}}
@@ -167,7 +161,6 @@
 }
 @media(max-width:879px){
  .cr-board{position:absolute;inset:0;z-index:7}
- .cr-talk:has(+.cr-board){flex:1}
  .cr-tools{gap:2px;padding:6px}
  .cr-tools button{padding:7px 5px}
  .cr-tools .cr-expand{display:none}
