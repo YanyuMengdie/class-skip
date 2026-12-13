@@ -29,6 +29,10 @@ export async function* teach(r:Room, request:string, pages:Record<string,Page>, 
         for(const item of decoder(packet.text)){
           const action=parseAction(item,pages);
           if(!action) continue;
+          if(context?.lectureNote?.action==='quiz'){
+            if(action.kind!=='quiz'||count)continue;
+            action.target='';
+          }
           if(!['plan','focus'].includes(action.kind)) count++;
           yield action;
         }

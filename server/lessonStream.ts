@@ -89,6 +89,13 @@ const inkSchema={...schema,items:{...schema.items,properties:{...schema.items.pr
   view:{type:'string',enum:['ink','page']}
 }}};
 
+// An introduction can inadvertently paraphrase the correct answer. Keep this
+// turn to a single exercise, even when the last lesson used live handwriting.
+const noteQuizSchema={...schema,minItems:1,maxItems:1,items:{...schema.items,properties:{
+  ...schema.items.properties,kind:{type:'string',enum:['quiz']}
+}}};
+const noteQuizTeacher=teacher+'\nFor this turn override the lesson plan and layout. Return exactly one NEW quiz, target="", about the selected study material. Put only the question in title. Do not give away the solution or include hints in the question or choice labels. Put all explanations in text, which stays hidden until the learner has answered.';
+
 export async function streamLesson(key: string, input: unknown, signal: AbortSignal, request = fetch) {
   if (!key.trim()) throw new ExamAstraError('not_configured',503,'Missing Gemini configuration.');
   const imagePrefix='data:image/jpeg;base64,',maxEncoded=2*1024*1024;
@@ -100,6 +107,7 @@ export async function streamLesson(key: string, input: unknown, signal: AbortSig
   if(!context||typeof context!=='object'||Array.isArray(context))
     throw new ExamAstraError('invalid_request',400,'Invalid classroom context.');
   const ink=context.layout==='ink';
+  const quiz=(context.lectureNote as {action?:unknown}|undefined)?.action==='quiz';
   const image=context.regionImage;
   delete context.regionImage;
   const text=JSON.stringify(context);
@@ -120,9 +128,9 @@ export async function streamLesson(key: string, input: unknown, signal: AbortSig
     method:'POST', redirect:'error', signal:AbortSignal.any([signal, AbortSignal.timeout(150000)]),
     headers: { 'x-goog-api-key':key.trim(), 'Content-Type':'application/json' },
     body: JSON.stringify({
-      systemInstruction: {parts:[{text:ink?teacher+inkTeacher:teacher}]},
+      systemInstruction: {parts:[{text:quiz?noteQuizTeacher:ink?teacher+inkTeacher:teacher}]},
       contents:[{role:'user',parts}],
-      generationConfig: {maxOutputTokens:8192, responseMimeType:'application/json', responseJsonSchema:ink?inkSchema:schema,
+      generationConfig: {maxOutputTokens:8192, responseMimeType:'application/json', responseJsonSchema:quiz?noteQuizSchema:ink?inkSchema:schema,
         thinkingConfig:{thinkingLevel:'LOW',includeThoughts:false}}
     })
   });

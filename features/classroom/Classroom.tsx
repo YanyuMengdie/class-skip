@@ -310,10 +310,12 @@ export default function Classroom({owner,files,language,back}:Props){
       }));
       const pages=excerpts(books,[start.plan[start.step],start.board.find(b=>b.id===start.focus)?.title,request].join(' '));
       if(ctl.signal.aborted)return;
-      const context=includeVisible(start,books,pages,compact||visible('reader'),region,handout);
+      // Replacing the suggested question should also override the shortcut.
+      const chosen=handout&&!request.includes(noteDraft(handout))?{...handout,action:'ask' as const}:handout;
+      const context=includeVisible(start,books,pages,compact||visible('reader'),region,chosen);
       if(books.length&&!Object.keys(pages).length&&!context.regionImage&&!context.lectureNote)throw Error('这些讲义没有文字层，请在原文里框选或选择整页提问。');
       const first=Object.values(pages).find(p=>p.text.length>=40);
-      if(first)setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
+      if(first&&chosen?.action!=='quiz')setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
       const seq=example?(force==='ink'?penDemo:demo):teach({...start,preferred:force},request,pages,language,ctl.signal,context);
       let last=0,openedMobileBoard=false;
       let sheetId=start.board.find(b=>b.id===start.focus&&b.kind==='ink'&&!b.locked)?.id;

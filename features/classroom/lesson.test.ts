@@ -53,6 +53,18 @@ describe('classroom',()=>{
     const body=new Response('data: {"candidates":[]}\n\n').body!;
     await expect(geminiDeltas(body).next()).rejects.toThrow('Interrupted');
   });
+  it('asks for a single exercise without any introductory answer, even after a drawing',async()=>{
+    for(const layout of ['ink','page','auto']){
+      const lesson={layout,lectureNote:{source:'D1P1',action:'quiz',text:'Three sides'}};
+      await streamLesson('test',JSON.stringify(lesson),new AbortController().signal,async(_,init)=>{
+        const {generationConfig}=JSON.parse(String(init?.body));
+        const schema=generationConfig.responseJsonSchema;
+        expect(schema).toMatchObject({minItems:1,maxItems:1});
+        expect(schema.items.properties.kind.enum).toEqual(['quiz']);
+        return new Response('test');
+      });
+    }
+  });
   it('passes the explicit JPEG crop separately from text in ink lessons',async()=>{
     const data=Buffer.from([255,216,255,224,1,2,3,4,255,217]).toString('base64');
     const lesson={layout:'ink',selection:{source:'D1P2'},regionImage:'data:image/jpeg;base64,'+data};
