@@ -5,6 +5,7 @@ import { ArrowDown, Check, Eye, EyeOff, FileText, GripHorizontal, Lock, LockOpen
 import { PassageReply } from '@/features/reader/skim/PassageReply';
 import { loadPdfDocumentFromFile } from '@/lib/pdf/pdfUtils';
 import type {Block, Book, Cite, Room} from './lesson';
+import { Drawing } from './InkBoard';
 
 export function SourceLink({cite,open}:{cite?:Cite;open:(c:Cite)=>void}) {
   return cite?<button type="button" className="cr-source" title={cite.quote} onClick={()=>open(cite)}>
@@ -43,8 +44,8 @@ type Props={
   room:Room; reveal:number; update:(b:Block)=>void; open:(c:Cite)=>void; ask:(b:Block)=>void;
 };
 type CardProps=Omit<Props,'room'|'reveal'> & {b:Block;active:boolean;canvas?:boolean};
-const labels={flow:'步骤',table:'对比表',note:'板书',quiz:'随堂练习',map:'关系图',bars:'数据',say:'',plan:'',focus:''};
-function Card({b,active,canvas,update,open,ask}:CardProps) {
+const labels={flow:'步骤',table:'对比表',note:'板书',quiz:'随堂练习',map:'关系图',bars:'数据',say:'',plan:'',focus:'',ink:'手写白板'};
+export function Card({b,active,canvas,update,open,ask}:CardProps) {
   const [recall,setRecall]=useState(false);
   const [edit,setEdit]=useState(false);
   const [draft,setDraft]=useState('');
@@ -63,6 +64,7 @@ function Card({b,active,canvas,update,open,ask}:CardProps) {
     <section className="nodrag nowheel">
       {b.title&&<h3>{b.title}</h3>}
       {recall?<button className="cr-mask" onClick={()=>setRecall(false)}>试着复述，再点这里核对</button>:<>
+        {b.steps&&<Drawing steps={b.steps}/>}
         {b.kind==='table'&&<div className="cr-scroll"><table><tbody>{b.rows.map((r,i)=>
           <tr key={i} style={{animationDelay:i*110+'ms'}}>{r.map((v,j)=><td key={j}><PassageReply text={v}/></td>)}</tr>)}</tbody></table></div>}
         {(b.kind==='flow'||b.kind==='map')&&<div className={'cr-steps '+b.kind}>

@@ -47,3 +47,19 @@ export const demo:Action[]=[
   {kind:'quiz',title:'“我猜他害怕让家人失望”最直接体现了什么？',rows:[['慈悲','no'],['心智化','yes'],['情绪共鸣','no']],text:'这里的关键是“猜”。你正在推断他人的心理状态。'},
   {kind:'say',text:'点白板上的选项试试看。你也可以切换到画布，把三个例子放在一起回顾。'}
 ].map(a=>({title:'',text:'',rows:[],view:'page',target:'',...a} as Action));
+
+function beat(text:string,rows:string[][]):Action{
+  return {kind:'ink',title:'共情与慈悲训练',text,view:'ink',target:'',rows};
+}
+export const penDemo:Action[]=[
+  beat('先看左边。做完共情训练，看到别人受苦时，参与者的共情评分上升了。',[
+    ['write','em','共情训练后','24','12','ink'],['write','score','共情评分 ↑','24','40','green'],['arrow','em','score','green']]),
+  beat('但自己也更难受了。把这两项放在一起看，它们都上升了。',[
+    ['write','neg','负面情绪 ↑','24','68','red'],['arrow','score','neg','ink'],['underline','neg','red']]),
+  beat('同一批人接着做慈悲训练。顺着绿线看，共情评分依然很高。',[
+    ['write','co','再做慈悲训练','76','12','ink'],['write','high','仍在高位','76','40','green'],['arrow','co','high','green'],['arrow','score','high','green']]),
+  beat('再看下面这个方向。负面情绪降了下来，积极情绪还上升了。',[
+    ['write','less','负面情绪 ↓','76','68','red'],['arrow','neg','less','red'],['write','more','积极情绪 ↑','76','89','green']]),
+  beat('把圈起来的两处放在一起看。自己没那么痛苦了，依然能感受到别人的痛苦。',[
+    ['circle','high','red'],['circle','less','red'],['write','take','痛苦减轻≠共情减弱','25','89','ink'],['highlight','take','gold']])
+];

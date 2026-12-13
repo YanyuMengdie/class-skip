@@ -1,15 +1,16 @@
-export type View = 'page' | 'canvas';
+import {appendInk, inkContext, inkRows, type InkStep} from './ink';
+export type View = 'page' | 'canvas' | 'ink';
 export type Material = {id:string; name:string; count:number; enabled:boolean};
 export type Book = {pages:string[]; file:File};
 export type Page = {doc:string; page:number; text:string; name:string};
 export type Cite = {doc:string; name:string; page:number; quote:string};
-export type Visual = 'flow'|'map'|'table'|'bars'|'note'|'quiz';
+export type Visual = 'flow'|'map'|'table'|'bars'|'note'|'quiz'|'ink';
 export type Action = {
   kind:Visual|'say'|'plan'|'focus'; title:string; text:string; rows:string[][];
   view:View; target:string; cite?:Cite;
 };
-export type Block = Action & {id:string; x:number; y:number; answer?:number; locked?:boolean};
-export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; block?:string};
+export type Block = Action & {id:string; x:number; y:number; answer?:number; locked?:boolean; steps?:InkStep[]};
+export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; block?:string; stepId?:string};
 export type Room = {
   id:string; name:string; updated:number; docs:Material[]; messages:Message[]; board:Block[];
   plan:string[]; step:number; preferred:View|'auto'; view:View; focus?:string; draft:string;
@@ -64,6 +65,11 @@ export function parseAction(raw:unknown, pages:Record<string,Page>):Action | und
     ? {doc:page.doc,name:page.name,page:page.page,quote} : undefined;
   const base={title,text,rows,view:a.view==='canvas'?'canvas' as const:'page' as const,target:clip(a.target,64),cite};
   switch (kind) {
+    case 'ink': {
+      const commands=inkRows(rows);
+      if(!commands.length)return text?{...base,kind:'say'}:undefined;
+      return {...base,kind,view:'ink',rows:commands};
+    }
     case 'focus': if (!base.target) return; break;
     case 'say': case 'note': if (!text) return; break;
     case 'plan': if (!rows.length || rows.some(r=>!r[0])) return; break;
@@ -101,11 +107,12 @@ export function actionDecoder() {
 }
 
 export function applyAction(r:Room,a:Action,id:string):Room {
+  if(a.kind==='ink')return appendInk(r,a,id);
   if(a.kind==='plan') return {...r,plan:a.rows.map(row=>row[0]),step:Math.max(0,Math.min(a.rows.length-1,(Number.parseInt(a.text)||1)-1))};
   if(a.kind==='say') return {...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite}]};
   const target=r.board.find(b=>b.id===a.target);
   if(a.kind==='focus') return target?{...r,focus:target.id}:r;
-  const old=target?.locked?undefined:target;
+  const old=target?.locked||target?.kind==='ink'?undefined:target;
   const block:Block={...a,id:old?.id??id,x:old?.x??(r.board.length%2)*425,
     y:old?.y??Math.floor(r.board.length/2)*630};
   return {...r,view:r.preferred==='auto'?a.view:r.preferred,focus:block.id,
@@ -119,7 +126,7 @@ export function prompt(r:Room, request:string, pages:Record<string,Page>,languag
     language,request,layout:r.preferred,outline:r.plan,step:r.step+1,focus:r.focus,
     history:r.messages.slice(-16).map(m=>[m.role,m.text.slice(0,650)]),
     board:[...r.board.filter(b=>b.id!==r.focus).slice(-9),...r.board.filter(b=>b.id===r.focus)].map(b=>({
-      id:b.id,locked:!!b.locked,title:b.title,kind:b.kind,content:JSON.stringify([b.text,b.rows]).slice(0,1400),answer:b.answer===undefined?null:b.rows[b.answer][0]
+      id:b.id,locked:!!b.locked,title:b.title,kind:b.kind,content:b.kind==='ink'?inkContext(b):JSON.stringify([b.text,b.rows]).slice(0,1400),answer:b.answer===undefined?null:b.rows[b.answer][0]
     })),
     documents:r.docs.filter(d=>d.enabled).map((d,i)=>['D'+(i+1),d.name,d.count]),
     excerpts:Object.fromEntries(Object.entries(pages).map(([key,p])=>[key,p.text]))

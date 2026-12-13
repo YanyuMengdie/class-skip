@@ -68,17 +68,34 @@ For the first lesson or when changing topics, emit plan: rows of [short objectiv
 Every board action has a concise title. Pick view canvas for networks, page for step-by-step teaching. Use target="" for new blocks. To update an existing unlocked block, supply its exact id in target and the full revised block. To point at an existing block, use focus with target=id.
 flow: rows of [step label, short detail] in order. map: a central title and rows of [branch label, detail]. table: rows of equal length, header first, 2-4 columns. bars: [label, nonnegative numeric string] rows, cite real values, include unit in title. note: short Markdown text or formula. quiz: title is the question, rows each [choice text, "yes" or "no"], exactly one yes, 2-4 choices, text explains AFTER answering. No letter prefixes. For diagrams use 2-6 rows. Keep say text under 300 characters. Respect view overrides. Do not end on a plan alone.`;
 
+const inkTeacher = `
+The learner selected live blackboard mode. This overrides all visual format rules above. Start with a short say or plan then teach by drawing. Use 3-6 successive kind="ink" actions per topic on ONE shared board. Each action is a teaching beat: text is the spoken explanation in the learner's language (one concise sentence); rows are 1-4 pen gestures synchronized to it. No extra say between beats. Use real questions and examples from the sources. Cite each beat as above. Use quiz only when appropriate. Never substitute a text-only lesson for drawing unless there is no teachable information.
+On the FIRST ink action of a new topic use target="new" and a short title. For ALL subsequent beats on that same sheet use target="" to continue. For a follow-up, resume the focused existing ink sheet by its exact target id, using the IDs in content.labels. Respect locks. No invented IDs for existing concepts. If too full or topic changes, start another sheet with target="new".
+Use ONLY these arrays of strings:
+["write","id","short label","x","y","ink"] writes a NEW named concept, or replaces that id. x and y are center percentages 0-100 from left and top. Prefer 2 columns x=24/76 and y=13/38/63/87, or a central idea branching out. Keep labels very short, 2-8 Chinese characters or 1-3 words. Use plain Unicode math, no markdown. Use at most 8 concepts per sheet.
+["arrow","fromId","toId","green"] draws a curved arrow. Both labels must have been written before linking. Use arrows to show logical relationships, not just decoration.
+["circle","id","red"], ["underline","id","blue"], ["point","id"], ["highlight","id"], ["erase","id"] act on an existing label. Use them to revisit earlier ideas. Include at least one arrow and circle the key takeaway. Avoid marking everything.
+["stroke","10 80 20 60 35 75 45 20","blue"] optional free line through x y percent pairs, e.g. a curve or axes. Colors: ink, green, blue, red, gold. All arguments strings. Set view="ink" for ink actions.`;
+
+const inkSchema={...schema,items:{...schema.items,properties:{...schema.items.properties,
+  kind:{type:'string',enum:['say','plan','ink','quiz','focus']},
+  view:{type:'string',enum:['ink','page']}
+}}};
+
 export async function streamLesson(key: string, input: unknown, signal: AbortSignal, request = fetch) {
   if (!key.trim()) throw new ExamAstraError('not_configured',503,'Missing Gemini configuration.');
   if (typeof input !== 'string' || !input.trim() || input.length > 180000)
     throw new ExamAstraError('invalid_request',400,'Invalid classroom request.');
+  let ink=false;
+  try { ink=JSON.parse(input)?.layout==='ink'; }
+  catch { throw new ExamAstraError('invalid_request',400,'Invalid classroom context.'); }
   const upstream = await request('https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':streamGenerateContent?alt=sse', {
     method:'POST', redirect:'error', signal:AbortSignal.any([signal, AbortSignal.timeout(150000)]),
     headers: { 'x-goog-api-key':key.trim(), 'Content-Type':'application/json' },
     body: JSON.stringify({
-      systemInstruction: {parts:[{text:teacher}]},
+      systemInstruction: {parts:[{text:ink?teacher+inkTeacher:teacher}]},
       contents:[{role:'user',parts:[{text:input}]}],
-      generationConfig: {maxOutputTokens:8192, responseMimeType:'application/json', responseJsonSchema:schema,
+      generationConfig: {maxOutputTokens:8192, responseMimeType:'application/json', responseJsonSchema:ink?inkSchema:schema,
         thinkingConfig:{thinkingLevel:'LOW',includeThoughts:false}}
     })
   });

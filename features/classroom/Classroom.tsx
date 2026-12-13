@@ -5,13 +5,16 @@ import {fetchFileFromUrl, loadPdfDocumentFromFile} from '@/lib/pdf/pdfUtils';
 import {PassageReply} from '@/features/reader/skim/PassageReply';
 import {applyAction, emptyRoom, excerpts, uid, type Block, type Cite, type Room, type View} from './lesson';
 import {classroomStore} from './store';
-import {demo, teach} from './transport';
-import {Board, Original, SourceLink} from './Board';
+import {demo, penDemo, teach} from './transport';
+import {Board, Card, Original, SourceLink} from './Board';
+import {InkBoard, type LivePen} from './InkBoard';
+import {inkDuration} from './ink';
 import './classroom.css';
 
 type Props={owner:string;files:CloudSession[];language:string;back:()=>void};
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const narrow=()=>window.innerWidth<880;
+const modes={auto:'自动',page:'讲义页',canvas:'画布',ink:'手写白板'};
 
 function Illustration(){
   return <svg aria-hidden="true" className="cr-art" viewBox="0 0 340 162">
@@ -59,11 +62,21 @@ export default function Classroom({owner,files,language,back}:Props){
   const fileInput=useRef<HTMLInputElement>(null),input=useRef<HTMLTextAreaElement>(null),log=useRef<HTMLDivElement>(null);
   const running=useRef<AbortController|null>(null),alive=useRef(false),undo=useRef<Room[]>([]);
   const [canUndo,setCanUndo]=useState(false);
+  const [live,setLive]=useState<LivePen>(),[paused,setPaused]=useState(false);
+  const [seek,setSeek]=useState<{id:string}>();
+  const frozen=useRef(false);
+  const selected=room.board.find(b=>b.id===room.focus)??room.board.at(-1);
+  function freeze(value:boolean){
+    frozen.current=value;
+    if(live)live.paused=value;
+    setPaused(value);
+  }
   const enabled=room.docs.filter(d=>d.enabled);
   const title=room.name||t('新课堂','New class');
   const blocked=busy||!!upload;
   const libraryItems=files.filter(f=>/\.pdf$/i.test(f.fileName)&&f.fileName.toLowerCase().includes(search.trim().toLowerCase()));
   function switchRoom(next:Room){
+    setSeek(undefined);
     setRoom(next);setBoard(!!next.board.length&&!narrow());setWide(false);setCite(undefined);
     setError('');setNote(false);setNoteText('');undo.current=[];setCanUndo(false);
     if(narrow())setPanel(false);
@@ -146,14 +159,17 @@ export default function Classroom({owner,files,language,back}:Props){
   }
   function stop(){
     if(!running.current)return;
+    freeze(false);setLive(undefined);
     running.current.abort();running.current=null;setBusy(false);setPreview(undefined);
     setRoom(r=>({...r,messages:[...r.messages,{role:'system',text:'已暂停，可以追问或继续主线。'}]}));
     input.current?.focus();
   }
-  function show(id:string){
+  function show(id:string,stepId?:string){
+    setSeek(stepId?{id:stepId}:undefined);
     setRoom(r=>({...r,focus:id}));setBoard(true);setReveal(n=>n+1);
   }
   function layout(v:View|'auto'){
+    if(paused)freeze(false);
     setRoom(r=>({...r,preferred:v,view:v==='auto'?r.view:v}));
   }
   function update(b:Block){
@@ -161,6 +177,7 @@ export default function Classroom({owner,files,language,back}:Props){
     setRoom(r=>({...r,board:r.board.map(old=>old.id===b.id?b:old)}));
   }
   function ask(b:Block){
+    if(room.view==='ink'&&busy)stop();
     setWide(false);if(narrow())setBoard(false);
     setRoom(r=>({...r,focus:b.id,draft:'关于「'+(b.title||b.text.slice(0,36))+'」，'+r.draft}));
     setTimeout(()=>input.current?.focus(),50);
@@ -174,10 +191,11 @@ export default function Classroom({owner,files,language,back}:Props){
     const ctl=new AbortController();running.current=ctl;
     setBusy(true);setError('');setWide(false);setPreview(undefined);
     if(narrow())setPanel(false);
-    const start=example?emptyRoom():room;
+    freeze(false);setLive(undefined);setSeek(undefined);
+    const start=example?{...emptyRoom(),preferred:room.preferred,view:room.view}:room;
     if(example){switchRoom(start);setPanel(false);}
     remember(start);
-    const force=/用画布|换成画布|切到画布|无限画布|use canvas/i.test(request)?'canvas':
+    const force=/用手写白板|换成手写|切到手写|用手写板书|use handwriting/i.test(request)?'ink':/用画布|换成画布|切到画布|无限画布|use canvas/i.test(request)?'canvas':
       /用讲义页|切到讲义|换成讲义|use page/i.test(request)?'page':/自动选择|自动模式/.test(request)?'auto':start.preferred;
     const next:Room={...start,preferred:force,view:force==='auto'?start.view:force,name:start.name||request.slice(0,30),
       draft:'',messages:[...start.messages,...(interrupted?[{role:'system' as const,text:'已打断上一段，保留完成的板书。'}]:[]),{role:'user',text:request}]};
@@ -192,29 +210,54 @@ export default function Classroom({owner,files,language,back}:Props){
       if(ctl.signal.aborted)return;
       const first=Object.values(pages).find(p=>p.text.length>=40);
       if(first)setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
-      const seq=example?demo:teach({...start,preferred:force},request,pages,language,ctl.signal);
+      const seq=example?(force==='ink'?penDemo:demo):teach({...start,preferred:force},request,pages,language,ctl.signal);
       let last=0;
+      let sheetId=start.board.find(b=>b.id===start.focus&&b.kind==='ink'&&!b.locked)?.id;
       for await(const action of seq){
         if(ctl.signal.aborted)return;
-        const delay=(example?1550:480)-(Date.now()-last);
+        const delay=(example&&force!=='ink'?1550:480)-(Date.now()-last);
         if(delay>0)await sleep(delay);
+        while(frozen.current&&!ctl.signal.aborted)await sleep(65);
         if(ctl.signal.aborted)return;
         last=Date.now();
         if(action.kind!=='plan')setPreview(undefined);
         const id=uid();
-        setRoom(prev=>applyAction(prev,action,id));
+        const pen=action.kind==='ink'?{id,elapsed:0,paused:false}:undefined;
+        setLive(pen);
+        // Do not let navigating to another drawing redirect incoming strokes.
+        let beat=action;
+        if(pen){
+          const target=action.target||sheetId;
+          const existing=start.board.some(b=>b.kind==='ink'&&b.id===target&&!b.locked);
+          sheetId=target&&(existing||target===sheetId)?target:id;
+          beat={...action,target:sheetId};
+        }
+        setRoom(prev=>applyAction(prev,beat,id));
         if(action.kind!=='plan'&&action.kind!=='say'){
-          if(!narrow()){
+          if(!narrow()||pen||force==='ink'&&action.kind==='quiz'){
             setBoard(true);
             if(!start.board.length&&window.innerWidth<1400)setPanel(false);
           }
           setReveal(n=>n+1);
         }
+        if(pen){
+          // Hold the next streamed action until the pen and caption have played.
+          // Each run owns its clock, so a cancelled turn cannot resume on a new sheet.
+          let then=performance.now();
+          const duration=inkDuration(action.rows);
+          while(pen.elapsed<duration||frozen.current){
+            await sleep(frozen.current?65:24);
+            if(ctl.signal.aborted)return;
+            const now=performance.now();
+            if(!frozen.current)pen.elapsed+=now-then;
+            then=now;
+          }
+        }
       }
     }catch(e){
       if(!ctl.signal.aborted)setError((e instanceof Error?e.message:'请求失败')+' 可以重新发送，已写好的内容会保留。');
     }finally{
-      if(running.current===ctl){running.current=null;setBusy(false);setPreview(undefined);}
+      if(running.current===ctl){running.current=null;setBusy(false);setPreview(undefined);setLive(undefined);freeze(false);}
     }
   }
   if(!ready)return <div className="cr-root">正在打开课堂…</div>;
@@ -274,10 +317,12 @@ export default function Classroom({owner,files,language,back}:Props){
             </div>
             <small>示例使用本地预设内容，另开一间课堂</small>
           </div>:room.messages.map((m,i)=><div key={room.id+i} className={'cr-line '+m.role}>
-            {m.block?<button onClick={()=>show(m.block!)} disabled={!room.board.some(b=>b.id===m.block)}><Presentation size={16}/>{m.text}<ChevronRight size={15}/></button>
+            {m.stepId?<div className="cr-rich"><PassageReply text={m.text}/><SourceLink cite={m.cite} open={setCite}/>
+              <button className="cr-to-ink" disabled={!room.board.some(b=>b.id===m.block)} onClick={()=>show(m.block!,m.stepId)}><PenLine size={13}/>看这一步</button></div>
+            :m.block?<button onClick={()=>show(m.block!)} disabled={!room.board.some(b=>b.id===m.block)}><Presentation size={16}/>{m.text}<ChevronRight size={15}/></button>
               :m.role==='teacher'?<div className="cr-rich"><PassageReply text={m.text}/><SourceLink cite={m.cite} open={setCite}/></div>:m.text}
           </div>)}
-          {busy&&<div className="cr-pulse">正在讲解，可以随时打断…</div>}
+          {busy&&<div className="cr-pulse">{paused?<button onClick={()=>freeze(false)}>板书已暂停，点此继续</button>:'正在讲解，可以随时打断…'}</div>}
           {busy&&preview&&<aside className="cr-preview">
             <small>等老师时，可以先看一眼讲义</small>
             <p>{preview.quote}</p>
@@ -300,7 +345,10 @@ export default function Classroom({owner,files,language,back}:Props){
               placeholder={busy?'想打断老师？直接输入并发送…':'说说想学什么，或让我画出来…'}/>
             <div className="cr-row">
               <button type="button" onClick={()=>setLibrary(true)} disabled={blocked}><BookOpen size={15}/>{enabled.length?enabled.length+' 份资料':'添加资料'}</button>
-              {busy&&<button type="button" onClick={stop}><Square size={12} fill="currentColor"/>暂停</button>}
+              <select aria-label="白板模式" className="cr-mode" value={room.preferred} onChange={e=>layout(e.target.value as View|'auto')}>
+                {(Object.keys(modes) as (keyof typeof modes)[]).map(v=><option key={v} value={v}>白板 · {modes[v]}</option>)}
+              </select>
+              {busy&&<button type="button" onClick={stop}><Square size={12} fill="currentColor"/>停止</button>}
               <button className="cr-solid" disabled={!room.draft.trim()||!!upload} aria-label="发送">{busy&&'打断并提问'}<ArrowUp size={17}/></button>
             </div>
           </form>
@@ -310,9 +358,9 @@ export default function Classroom({owner,files,language,back}:Props){
       {board&&<section className="cr-board">
         <div className="cr-tools">
           <div className="cr-tabs">
-            {(['auto','page','canvas'] as const).map(v=><button key={v} aria-pressed={room.preferred===v} onClick={()=>layout(v)}>
-              {v==='auto'?<Sparkles size={14}/>:v==='page'?<LayoutPanelLeft size={14}/>:<Network size={14}/>}
-              {v==='auto'?'自动':v==='page'?'讲义页':'画布'}
+            {(Object.keys(modes) as (keyof typeof modes)[]).map(v=><button key={v} aria-pressed={room.preferred===v} onClick={()=>layout(v)}>
+              {v==='auto'?<Sparkles size={14}/>:v==='page'?<LayoutPanelLeft size={14}/>:v==='ink'?<PenLine size={14}/>:<Network size={14}/>}
+              {modes[v]}
             </button>)}
           </div>
           <button title="添加便签" onClick={()=>setNote(!note)}><PenLine size={16}/></button>
@@ -329,7 +377,17 @@ export default function Classroom({owner,files,language,back}:Props){
           <textarea autoFocus placeholder="记录自己的理解…" value={noteText} onChange={e=>setNoteText(e.target.value)} maxLength={2000}/>
           <button className="cr-solid">贴到白板</button>
         </form>}
-        {room.board.length?<Board room={room} reveal={reveal} update={update} ask={ask} open={setCite}/>:<div className="cr-empty"><Presentation size={34}/>老师的板书会出现在这里</div>}
+        {selected&&room.view==='ink'?<>
+          <div className="cr-sheet-picker">
+            <select aria-label="切换板书" value={selected.id} onChange={e=>show(e.target.value)}>
+              {room.board.map((b,i)=><option key={b.id} value={b.id}>{i+1} · {b.title||b.text.slice(0,32)}</option>)}
+            </select>
+            {paused&&!selected.steps&&<button onClick={()=>freeze(false)}>继续</button>}
+          </div>
+          {selected.steps?.length?<InkBoard key={selected.id} block={selected} live={live} busy={busy} paused={paused} pause={()=>freeze(!paused)} seek={seek} update={update} ask={ask} open={setCite}/>
+            :<div className="cr-pages"><Card key={selected.id} b={selected} active update={update} ask={ask} open={setCite}/>
+              {selected.kind!=='quiz'&&!busy&&<button className="cr-solid" onClick={()=>void send('请把当前选中的「'+selected.title+'」用手写白板重新讲一遍，保留原来的内容。')}><PenLine size={15}/>用手写白板重讲这块</button>}</div>}
+        </>:room.board.length?<Board room={room} reveal={reveal} update={update} ask={ask} open={setCite}/>:<div className="cr-empty"><Presentation size={34}/>{room.view==='ink'?'手写白板已就绪，发送问题开始讲解':'老师的板书会出现在这里'}</div>}
       </section>}
       {cite&&<Original key={cite.doc+cite.page} cite={cite} read={store.read} close={()=>setCite(undefined)}/>}
     </div>
