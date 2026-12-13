@@ -1,0 +1,215 @@
+.ca-shell {
+  --ca-line: #d8e2d6;
+  --ca-accent: #285b4c;
+  --ca-paper: #fffef9;
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  container-type: inline-size;
+  background: #f3f4ec;
+  color: #203e36;
+}
+.ca-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; padding-bottom: 46px; box-sizing: border-box }
+.ca-stage .react-flow__minimap { border-radius: 10px; border: 1px solid #c6d6c4; overflow: hidden; margin: 9px }
+.ca-tools, .ca-actions, .ca-task, .ca-zoom, .ca-grab, .ca-layer, .ca-pop header {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.ca-tools, .ca-actions, .ca-task {
+  padding: 6px 9px;
+  background: var(--ca-paper);
+  border-bottom: 1px solid var(--ca-line);
+  flex-wrap: wrap;
+}
+.ca-tools { justify-content: space-between }
+.ca-task { justify-content: center; font-size: 13px; background: #e6efe5 }
+.ca-task > span { flex: 1; min-width: 80px }
+.ca-actions { border-top: 1px solid var(--ca-line); border-bottom: 0; justify-content: center }
+.ca-shell :is(.ca-tools,.ca-actions,.ca-task,.ca-zoom,.ca-grab,.ca-pop,.ca-recall) button {
+  min-height: 30px;
+  gap: 4px;
+  padding: 5px 7px;
+  font-weight: 600;
+  line-height: 1.45;
+  font-size: 13px;
+  white-space: nowrap;
+  border-radius: 8px;
+}
+.ca-shell button[aria-pressed=true], .ca-shell .ca-actions button:first-child, .ca-shell .ca-tools select {
+  color: var(--ca-accent);
+  background: #e4eee4;
+}
+.ca-shell .ca-dot { width: 13px; height: 13px; border-radius: 50% }
+.ca-shell .ca-tools select, .ca-recall select {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px;
+  border-radius: 8px;
+  border: 1px solid var(--ca-line);
+  cursor: pointer;
+}
+.ca-shell button:focus-visible, .ca-shell :is(input,textarea,select):focus { outline: 2px solid #287452; outline-offset: -1px }
+.ca-stage .react-flow__node { border-radius: 17px }
+.ca-tile {
+  color: #244539;
+  background: var(--ca-paper);
+  border: 1.5px solid #c5d2c4;
+  border-radius: 17px;
+  box-shadow: 0 4px 10px #365b4021;
+}
+.ca-tile.active { border-color: #27634c; box-shadow: 0 0 0 2px #327459, 0 8px 18px #365b4029 }
+.ca-target .ca-tile { outline: 4px dashed #b67330; outline-offset: 4px }
+.ca-grab {
+  cursor: grab;
+  background: #edf2ea;
+  border-radius: 16px 16px 0 0;
+  border-bottom: 1px solid var(--ca-line);
+  padding: 4px;
+  color: #446753;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ca-grab:active { cursor: grabbing }
+.ca-tile.active .ca-grab { background: #d9eddf }
+.ca-grab > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px }
+.ca-box { width: 15px; height: 15px; border-radius: 4px; border: 1px solid currentColor; display: grid; place-items: center }
+.ca-shell button[aria-pressed=true] .ca-box { color: white; background: var(--ca-accent) }
+.ca-tile .react-flow__handle {
+  width: 17px;
+  height: 17px;
+  background: #3c7760;
+  border: 3px solid var(--ca-paper);
+  box-shadow: 0 0 0 1px #c2d0bc;
+  z-index: 5;
+}
+.ca-tile .react-flow__handle:hover { background: #c06e2e }
+.ca-shell .ca-tile .ca-summary {
+  width: 100%;
+  min-height: 80px;
+  justify-content: start;
+  text-align: left;
+  padding: 12px 18px;
+  font-size: 17px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ca-shell .ca-tile .ca-summary.overview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  font-weight: bold;
+  font-size: 28px;
+  min-height: 150px;
+  max-height: 210px;
+  overflow: hidden;
+}
+.ca-body, .ca-recall, .ca-shell .ca-tile .ca-note, .ca-pop {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #c2d1bf transparent;
+}
+.ca-body, .ca-recall { max-height: 420px; border-radius: 0 0 16px 16px; user-select: text; cursor: auto }
+.ca-shell .ca-body .cr-card {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: 14px;
+  border: 0;
+  box-shadow: none;
+  animation: none;
+  border-radius: 0;
+}
+.ca-shell .ca-tile .ca-note {
+  display: block;
+  width: calc(100% - 24px);
+  max-height: 70px;
+  margin: 0 12px 12px;
+  padding: 10px;
+  color: #735126;
+  background: #fff2c9;
+  font-size: 14px;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ca-note svg { display: inline; margin-right: 8px; vertical-align: middle }
+.ca-recall { font-size: 14px; padding: 14px 18px }
+.ca-recall h3 { font-size: 17px; margin-bottom: 12px; font-weight: 600 }
+.ca-recall label, .ca-recall label span { display: block; margin: 8px 0; line-height: 1.6 }
+.ca-recall label span { background: #e7f2e9; padding: 7px 10px; border-radius: 8px }
+.ca-pop :is(input,textarea), .ca-recall :is(input,textarea) {
+  display: block;
+  border-radius: 10px;
+  width: 100%;
+  background: white;
+  border: 1px solid #bfcebf;
+  margin: 8px 0;
+  padding: 8px 10px;
+  resize: vertical;
+}
+.ca-stage .react-flow__viewport-portal, .ca-strokes { pointer-events: none; overflow: visible; z-index: 3000 }
+.ca-strokes { position: absolute; left: 0; top: 0 }
+.ca-draw { position: absolute; inset: 0 0 46px; z-index: 8; cursor: crosshair; touch-action: none }
+.ca-blank, .ca-snap {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--ca-paper);
+  font-size: 14px;
+  width: max-content;
+  max-width: 80%;
+}
+.ca-snap { top: 40px; color: white; background: var(--ca-accent); pointer-events: none }
+.ca-zoom, .ca-pop {
+  position: absolute;
+  background: var(--ca-paper);
+  border-radius: 13px;
+  border: 1px solid #d2dece;
+  box-shadow: 0 4px 18px #285b4c1c;
+  z-index: 10;
+}
+.ca-zoom { left: 9px; bottom: 4px; padding: 3px }
+.ca-pop {
+  top: 50px;
+  right: 8px;
+  padding: 0 12px 12px;
+  max-height: calc(100% - 105px);
+  width: min(370px,calc(100% - 16px));
+  font-size: 14px;
+  z-index: 30;
+}
+.ca-pop.below { top: auto; bottom: 48px }
+.ca-pop header { position: sticky; top: 0; justify-content: space-between; padding: 6px 0; background: inherit }
+.ca-pop p { font-size: 14px; margin-bottom: 12px }
+.ca-pop small { display: block; font-size: 13px; padding: 6px; color: #5a7165 }
+.ca-pop .ca-tools { border: 0; padding: 0; justify-content: flex-start; gap: 6px }
+.ca-pop .ca-tools button { background: #eff3ea }
+.ca-layer { padding: 4px 0; border-top: 1px solid var(--ca-line) }
+.ca-shell .ca-pop .ca-layer button:nth-child(2) {
+  flex: 1;
+  text-align: left;
+  justify-content: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 510px) {
+  .ca-stage .react-flow__minimap { display: none }
+  .ca-shell > :is(.ca-tools,.ca-actions,.ca-task) { padding: 5px 4px; gap: 1px }
+  .ca-shell > :is(.ca-tools,.ca-actions,.ca-task) button, .ca-shell .ca-tools select { font-size: 12px; padding: 5px 6px }
+  .ca-shell > .ca-actions button:not(:last-child) svg { display: none }
+}
+@container (max-width: 390px) {
+  .ca-shell > .ca-tools button svg { display: none }
+  .ca-shell > .ca-actions button { padding-inline: 4px }
+}

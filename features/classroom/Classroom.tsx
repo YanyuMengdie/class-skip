@@ -19,11 +19,19 @@ import {InkBoard, type LivePen} from './InkBoard';
 import {inkDuration} from './ink';
 import './classroom.css';
 import './desk.css';
+import {Atlas} from './Atlas';
+import {atlasAdded,atlasCommand,atlasReveal} from './atlasModel';
+import {StudyHost,StudyMenu,type Setup} from './StudyUI';
+import {studyIntent,studyBlock,type StudySpec} from './studyTools';
+import {insertBlock,migrate,runStudy} from './studySession';
+import {createDeck,type FlashItem} from './flashDeckModel';
+import {useQuizBank} from './useQuizBank';
+import './study.css';
 
 type Props={owner:string;files:CloudSession[];language:string;back:()=>void};
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const narrow=()=>window.innerWidth<880;
-const modes={auto:'自动',page:'讲义页',canvas:'画布',ink:'手写白板'};
+const modes={auto:'自动',page:'讲义页',canvas:'画布',ink:'手写白板',atlas:'无限白板'};
 
 function Illustration(){
   return <svg aria-hidden="true" className="cr-art" viewBox="0 0 340 162">
@@ -69,6 +77,10 @@ export default function Classroom({owner,files,language,back}:Props){
   const [attachedNote,setAttachedNote]=useState<NoteRequest>();
   const [returnNote,setReturnNote]=useState<Cite>();
   const [reveal,setReveal]=useState(0);
+  const [solo,setSolo]=useState<string>(),[setup,setSetup]=useState<Setup>();
+  const [progress,setProgress]=useState('');
+  const record=useQuizBank(owner,room.docs,setError);
+  const exercise=solo?room.board.find(b=>b.id===solo&&b.study):undefined;
   const mode=currentLayout(room),single=compact?mobile:max;
   const visible=(p:Pane)=>single?single===p:panes[mode].includes(p);
   const board=visible('board'),wide=max==='board';
@@ -116,6 +128,7 @@ export default function Classroom({owner,files,language,back}:Props){
     showPane('reader');setLookup({q});
   }
   function switchRoom(next:Room){
+    next=migrate(next);setSetup(undefined);setSolo(undefined);
     setSeek(undefined);
     setReturnNote(undefined);
     setRoom(next);setMax(undefined);setMobile('talk');setLookup(undefined);setSelection(undefined);setAttachedNote(undefined);
@@ -148,20 +161,26 @@ export default function Classroom({owner,files,language,back}:Props){
   useEffect(()=>{
     function escape(e:KeyboardEvent){
       if(e.key!=='Escape')return;
-      if(library)setLibrary(false);
+      if(setup)setSetup(undefined);
+      else if(solo)setSolo(undefined);
+      else if(library)setLibrary(false);
       else if(note)setNote(false);
       else if(panel)setPanel(false);
       else if(max)setMax(undefined);
       else setMobile('talk');
     }
     window.addEventListener('keydown',escape);return ()=>window.removeEventListener('keydown',escape);
-  },[library,note,max,panel]);
+  },[library,note,max,panel,setup,solo]);
   function remember(r:Room){
     undo.current=[...undo.current.slice(-14),r];setCanUndo(true);
   }
   function restore(){
     const last=undo.current.pop();
-    if(last)setRoom(prev=>({...prev,board:last.board,focus:last.focus,view:last.view}));
+    if(last)setRoom(prev=>({...prev,atlas:last.atlas,preferred:last.preferred,focus:last.focus,view:last.view,
+      board:last.board.map(b=>{
+        const current=prev.board.find(x=>x.id===b.id);
+        return current?.study?{...b,study:current.study}:b;
+      })}));
     setCanUndo(!!undo.current.length);
   }
   async function remove(r:Room){
@@ -212,16 +231,20 @@ export default function Classroom({owner,files,language,back}:Props){
     input.current?.focus();
   }
   function show(id:string,stepId?:string){
+    setSetup(undefined);setSolo(undefined);
     setSeek(stepId?{id:stepId}:undefined);
     showPane('board');
     setRoom(r=>{
       const block=r.board.find(b=>b.id===id);
       const cite=block?.steps?.find(s=>s.id===stepId)?.cite??block?.cite;
-      return followSource({...r,focus:id},cite);
+      const next={...r,focus:id};
+      return block?.study?atlasReveal(next,id):followSource(atlasReveal(next,id),cite);
     });
     setReveal(n=>n+1);
   }
   function layout(v:View|'auto'){
+    setSolo(undefined);
+    if(!board)showPane('board');
     if(paused)freeze(false);
     setRoom(r=>({...r,preferred:v,view:v==='auto'?r.view:v}));
   }
@@ -275,8 +298,30 @@ export default function Classroom({owner,files,language,back}:Props){
     setRoom(r=>({...r,draft:'请对照 '+names+'，讲清楚两页的联系和区别。'+r.draft}));
     setTimeout(()=>input.current?.focus(),50);
   }
-  async function send(raw:string,example=false,region?:LectureSelection,handout?:NoteRequest){
+  function promptStudy(id:string,text:string){
+    setSolo(undefined);
+    showPane('talk');setSelection(undefined);removeNote();setError('');
+    setRoom(r=>({...r,focus:id,draft:text+(r.draft?'\n'+r.draft:'')}));
+    setTimeout(()=>input.current?.focus(),60);
+  }
+  function makeCards(items:FlashItem[],ids:string[]){
+    if(!items.length)return;
+    const b=studyBlock(createDeck(items),'Flashcard · '+items.length+' 张');
+    remember(room);setSetup(undefined);showPane('board');setSolo(b.id);
+    setRoom(r=>insertBlock(r,b,ids));setReveal(n=>n+1);
+  }
+  function action(op:'merge'|'quiz'|'flashcard'|'explain',ids:string[]){
+    if(op==='quiz'||op==='flashcard'){setSetup({type:op,ids});return;}
+    if(op==='explain'){
+      const names=room.board.filter(b=>ids.includes(b.id)).map(b=>b.title);
+      promptStudy(ids[0],'请讲解这些板书之间的关系。'+names.join('、'));return;
+    }
+    void send('把选中的 '+ids.length+' 块板书拼成一张去重的综合对照表。',false,undefined,undefined,{task:'merge',ids});
+  }
+  async function send(raw:string,example=false,region?:LectureSelection,handout?:NoteRequest,spec?:StudySpec){
     const request=raw.trim();
+    const work=example?undefined:spec??studyIntent(request);
+    setProgress('');setSolo(undefined);
     if(!request||!ready||upload)return;
     if(!example&&room.docs.length&&!enabled.length){setError('请在资料栏勾选至少一份 PDF。');setPanel(true);return;}
     if(region&&!enabled.some(doc=>doc.id===region.doc)){setError('请勾选截图所在的讲义后再发送。');setPanel(true);return;}
@@ -292,9 +337,10 @@ export default function Classroom({owner,files,language,back}:Props){
     const start=example?{...emptyRoom(),preferred:room.preferred,view:room.view}:room;
     if(example){switchRoom(start);setPanel(false);}
     remember(start);
-    const force=/用手写白板|换成手写|切到手写|用手写板书|use handwriting/i.test(request)?'ink':/用画布|换成画布|切到画布|无限画布|use canvas/i.test(request)?'canvas':
+    const force=work?.task==='merge'||work?.task==='organize'||/无限白板/.test(request)?'atlas':
+      /用手写白板|换成手写|切到手写|用手写板书|use handwriting/i.test(request)?'ink':/用画布|换成画布|切到画布|无限画布|use canvas/i.test(request)?'canvas':
       /用讲义页|切到讲义|换成讲义|use page/i.test(request)?'page':/自动选择|自动模式/.test(request)?'auto':start.preferred;
-    const wantsBoard=force==='ink'||handout?.action==='quiz'||handout?.action==='ink';
+    const wantsBoard=!!work||force==='atlas'||force==='ink'||handout?.action==='quiz'||handout?.action==='ink';
     const next:Room={...start,preferred:force,view:force==='auto'?start.view:force,name:start.name||request.slice(0,30),
       draft:'',messages:[...start.messages,...(interrupted?[{role:'system' as const,text:'已打断上一段，保留完成的板书。'}]:[]),
         {role:'user',text:request,cite:region?{doc:region.doc,name:region.name,page:region.page,quote:region.text.slice(0,120)}:
@@ -313,7 +359,16 @@ export default function Classroom({owner,files,language,back}:Props){
       // Replacing the suggested question should also override the shortcut.
       const chosen=handout&&!request.includes(noteDraft(handout))?{...handout,action:'ask' as const}:handout;
       const context=includeVisible(start,books,pages,compact||visible('reader'),region,chosen);
-      if(books.length&&!Object.keys(pages).length&&!context.regionImage&&!context.lectureNote)throw Error('这些讲义没有文字层，请在原文里框选或选择整页提问。');
+      if(books.length&&!Object.keys(pages).length&&!context.regionImage&&!context.lectureNote&&!work?.ids&&work?.task!=='organize'&&work?.task!=='merge')throw Error('这些讲义没有文字层，请在原文里框选或选择整页提问。');
+      if(work){
+        const apply=await runStudy(start,request,work,pages,language,context,ctl.signal,s=>{if(!ctl.signal.aborted)setProgress(s);});
+        if(ctl.signal.aborted)return;
+        setRoom(prev=>prev.id===start.id?apply(prev):prev);
+        if(narrow())setMobile('board');
+        if(window.innerWidth<1400)setPanel(false);
+        setReveal(n=>n+1);
+        return;
+      }
       const first=Object.values(pages).find(p=>p.text.length>=40);
       if(first&&chosen?.action!=='quiz')setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
       const seq=example?(force==='ink'?penDemo:demo):teach({...start,preferred:force},request,pages,language,ctl.signal,context);
@@ -338,7 +393,14 @@ export default function Classroom({owner,files,language,back}:Props){
           sheetId=target&&(existing||target===sheetId)?target:id;
           beat={...action,target:sheetId};
         }
-        setRoom(prev=>followSource(applyAction(prev,beat,id),beat.cite));
+        setRoom(prev=>{
+          let next=migrate(applyAction(prev,beat,id));
+          if(next.view==='atlas'&&next.focus&&beat.kind!=='plan'&&beat.kind!=='say'){
+            const selectedByRequest=/选中|这[个几一块张]|刚才|上面|继续/.test(request)?start.atlas?.selected:undefined;
+            next=next.focus===id?atlasAdded(next,[id],beat.related?.length?beat.related:selectedByRequest):atlasReveal(next,next.focus);
+          }
+          return followSource(next,beat.cite);
+        });
         if(action.kind!=='plan'&&action.kind!=='say'){
           if(narrow()&&!openedMobileBoard&&(pen||wantsBoard&&action.kind==='quiz')){
             openedMobileBoard=true;setMobile('board');
@@ -362,7 +424,7 @@ export default function Classroom({owner,files,language,back}:Props){
       }
     }catch(e){
       if(!ctl.signal.aborted){
-        if(region||handout){
+        if(region||handout||work){
           setSelection(region);
           setAttachedNote(handout);
           setRoom(r=>r.draft?r:{...r,draft:request});
@@ -375,6 +437,9 @@ export default function Classroom({owner,files,language,back}:Props){
   }
   if(!ready)return <div className="cr-root">正在打开课堂…</div>;
   return <LectureNotesProvider key={owner} owner={owner} files={files} target={returnNote} onLocated={()=>setReturnNote(undefined)}><FindLecture.Provider value={findLecture}><RequestNote.Provider value={askNote}>
+    <StudyHost.Provider value={{room,language,record,solo,focus:setSolo,setup:setSetup,prompt:promptStudy,cards:makeCards,
+      restore:ids=>{remember(room);setRoom(r=>atlasCommand(r,'show',ids));},
+      edit:(id,study)=>setRoom(r=>({...r,board:r.board.map(b=>b.id===id?{...b,study}:b)}))}}>
     <div className="cr-root" data-preserve-language="true"
       onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}}
       onDrop={e=>{e.preventDefault();void add([...e.dataTransfer.files]);}}>
@@ -383,6 +448,8 @@ export default function Classroom({owner,files,language,back}:Props){
       <button onClick={()=>setPanel(!panel)} aria-label="课堂和资料" aria-pressed={panel}><PanelLeft size={18}/></button>
       <b><Presentation size={19}/>{t('复习教室','Classroom')}</b><span className="cr-title">{title}</span>
       {!compact&&<LayoutPicker mode={mode} hasDocs={!!room.docs.length} choose={choose}/>}
+      <button className="cr-study-link" onClick={()=>setSetup({type:'quiz'})}><Check size={15}/>Quiz</button>
+      <button className="cr-study-link" onClick={()=>setSetup({type:'flashcard'})}><Layers size={15}/>Flashcard</button>
       <button onClick={()=>{setPanel(true);setLibrary(true);}} disabled={blocked}><FolderOpen size={16}/>{t('资料','PDFs')} {enabled.length}</button>
       {!compact&&!room.docs.length&&<button className={board?'cr-solid':''} onClick={()=>board?closePane('board'):showPane('board')}>
         <Layers size={16}/>{t('白板','Board')} {room.board.length||''}</button>}
@@ -454,7 +521,7 @@ export default function Classroom({owner,files,language,back}:Props){
             :m.block?<button onClick={()=>show(m.block!)} disabled={!room.board.some(b=>b.id===m.block)}><Presentation size={16}/>{m.text}<ChevronRight size={15}/></button>
               :m.role==='teacher'?<div className="cr-rich"><PassageReply text={m.text}/><SourceLink cite={m.cite} refs={m.refs} open={openSource}/></div>:<>{m.text}<SourceLink cite={m.cite} open={openSource}/></>}
           </div>)}
-          {busy&&<div className="cr-pulse">{paused?<button onClick={()=>freeze(false)}>板书已暂停，点此继续</button>:'正在讲解，可以随时打断…'}</div>}
+          {busy&&<div className="cr-pulse">{paused?<button onClick={()=>freeze(false)}>板书已暂停，点此继续</button>:progress||'正在讲解，可以随时打断…'}</div>}
           {busy&&preview&&<aside className="cr-preview">
             <small>等老师时，可以先看一眼讲义</small>
             <p>{preview.quote}</p>
@@ -516,12 +583,17 @@ export default function Classroom({owner,files,language,back}:Props){
           e.preventDefault();if(!noteText.trim())return;
           remember(room);const id=uid();
           setRoom(r=>{const next=applyAction(r,{kind:'note',title:'我的便签',text:noteText.trim(),target:'',rows:[],view:r.view},id);
-            return {...next,board:next.board.map(b=>b.id===id?{...b,locked:true}:b)};});setNote(false);setNoteText('');
+            const pasted={...next,board:next.board.map(b=>b.id===id?{...b,locked:true}:b)};
+            return r.view==='atlas'?atlasAdded(pasted,[id],r.atlas?.selected):pasted;});setNote(false);setNoteText('');setSolo(undefined);setReveal(n=>n+1);
         }}>
           <textarea autoFocus placeholder="记录自己的理解…" value={noteText} onChange={e=>setNoteText(e.target.value)} maxLength={2000}/>
           <button className="cr-solid">贴到白板</button>
         </form>}
-        {selected&&room.view==='ink'?<>
+        {busy&&progress&&!visible('talk')&&<div className="cr-study-wait">{progress}<button onClick={stop}>停止</button></div>}
+        {exercise?<div className="cr-pages cr-solo"><Card key={exercise.id} b={exercise} active update={update} ask={ask} open={openSource}/></div>
+          :room.view==='atlas'?<Atlas room={room} reveal={reveal} update={update} open={openSource} ask={ask}
+            change={(edit,silent)=>{if(!silent)remember(room);setRoom(edit);}} onAction={action}/>
+          :selected&&room.view==='ink'?<>
           <div className="cr-sheet-picker">
             <select aria-label="切换板书" value={selected.id} onChange={e=>show(e.target.value)}>
               {room.board.map((b,i)=><option key={b.id} value={b.id}>{i+1} · {b.title||b.text.slice(0,32)}</option>)}
@@ -530,7 +602,7 @@ export default function Classroom({owner,files,language,back}:Props){
           </div>
           {selected.steps?.length?<InkBoard key={selected.id} block={selected} live={live} busy={busy} paused={paused} pause={()=>freeze(!paused)} seek={seek} update={update} ask={ask} open={openSource}/>
             :<div className="cr-pages"><Card key={selected.id} b={selected} active update={update} ask={ask} open={openSource}/>
-              {selected.kind!=='quiz'&&!busy&&<button className="cr-solid" onClick={()=>void send('请把当前选中的「'+selected.title+'」用手写白板重新讲一遍，保留原来的内容。')}><PenLine size={15}/>用手写白板重讲这块</button>}</div>}
+              {!selected.study&&!busy&&<button className="cr-solid" onClick={()=>void send('请把当前选中的「'+selected.title+'」用手写白板重新讲一遍，保留原来的内容。')}><PenLine size={15}/>用手写白板重讲这块</button>}</div>}
         </>:room.board.length?<Board room={room} reveal={reveal} update={update} ask={ask} open={openSource}/>:<div className="cr-empty"><Presentation size={34}/>{room.view==='ink'?'手写白板已就绪，发送问题开始讲解':'老师的板书会出现在这里'}</div>}
         </>}/>
     </div>
@@ -554,5 +626,7 @@ export default function Classroom({owner,files,language,back}:Props){
         </div>
       </section>
     </div>}
-  </div></RequestNote.Provider></FindLecture.Provider></LectureNotesProvider>;
+    {setup&&<StudyMenu room={room} config={setup} busy={blocked} close={()=>setSetup(undefined)} cards={makeCards}
+      show={id=>{show(id);setSolo(id);}} create={(message,spec)=>{setSetup(undefined);void send(message,false,undefined,undefined,spec);}}/>}
+  </div></StudyHost.Provider></RequestNote.Provider></FindLecture.Provider></LectureNotesProvider>;
 }

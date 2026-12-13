@@ -30,6 +30,14 @@ type Change = {key:string; id:string; patch:Partial<Round>};
 function merge(before: Round | undefined, next: Round) {
   return {...next, answers:{...before?.answers,...next.answers}};
 }
+// The classroom is lazy-mounted inside the dashboard. Reuse the existing
+// workspace writer, including its outbox and in-memory mistake counters.
+const workspaceWriters = new Map<string,(round:Round)=>Promise<void>>();
+export async function savePracticeRound(uid:string,round:Round) {
+  const write=workspaceWriters.get(uid);
+  if(!write)throw Error('当前工作区的错题本尚未就绪。');
+  return write(round);
+}
 export function usePractice(user: WorkspaceUser) {
   const uid = user.uid;
   const bucket = 'practice-v1-'+uid;
@@ -99,6 +107,10 @@ export function usePractice(user: WorkspaceUser) {
     setPending(n=>n+1);
     void send(change);
   }
+  useEffect(()=>{
+    workspaceWriters.set(uid,save);
+    return ()=>{if(workspaceWriters.get(uid)===save)workspaceWriters.delete(uid);};
+  },[uid]);
   const rounds = useMemo(()=>data.uid===uid ? Object.values(data.rows).sort((a,b)=>b.createdAt-a.createdAt) : [],[data,uid]);
   const mistakes = useMemo(()=>notebook(rounds),[rounds]);
   const counts = useMemo(()=>{

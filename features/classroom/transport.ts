@@ -3,14 +3,30 @@ import type {ReadingContext} from './lectureDesk';
 import { actionDecoder, parseAction, prompt, type Action, type Page, type Room } from './lesson';
 
 export async function* teach(r:Room, request:string, pages:Record<string,Page>, language:string, signal:AbortSignal,context?:ReadingContext) {
+  let count=0;
+  for await(const item of generate(prompt(r,request.slice(0,5000),pages,language,context),signal)){
+    const action=parseAction(item,pages);
+    if(!action)continue;
+    if(context?.lectureNote?.action==='quiz'){
+      if(action.kind!=='quiz'||count)continue;
+      action.target='';
+    }
+    if(!['plan','focus'].includes(action.kind))count++;
+    yield action;
+  }
+  if(!count)throw Error('没有收到有效讲解，请换个问法再试。');
+}
+
+export async function* generate(lesson:string,signal:AbortSignal) {
+  if(lesson.length>180000&&!lesson.includes('"regionImage"'))throw Error('选中的内容太长了，请缩小本次复习范围。');
   const response=await authenticatedApiFetch('/api/reading/gemini',{
     method:'POST',signal,headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({profile:'classroom',lesson:prompt(r,request.slice(0,5000),pages,language,context)})
+    body:JSON.stringify({profile:'classroom',lesson})
   });
   if(!response.ok || !response.body) throw Error(response.status===429?'模型请求过多，请稍后重试。':response.status===503?'内置模型尚未配置。':'暂时无法连接课堂，请重试。');
   const decoder=actionDecoder();
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer='',count=0;
+  let buffer='';
   try {
     while(true) {
       const {value,done}=await reader.read();
@@ -22,20 +38,8 @@ export async function* teach(r:Room, request:string, pages:Record<string,Page>, 
         if(!line.trim()) continue;
         const packet=JSON.parse(line);
         if(packet.error) throw Error('讲解中断了，已保留完成的板书。');
-        if(packet.done) {
-          if(!count) throw Error('没有收到有效讲解，请换个问法再试。');
-          return;
-        }
-        for(const item of decoder(packet.text)){
-          const action=parseAction(item,pages);
-          if(!action) continue;
-          if(context?.lectureNote?.action==='quiz'){
-            if(action.kind!=='quiz'||count)continue;
-            action.target='';
-          }
-          if(!['plan','focus'].includes(action.kind)) count++;
-          yield action;
-        }
+        if(packet.done)return;
+        yield* decoder(packet.text);
       }
     }
   } finally { await reader.cancel().catch(()=>{}); }

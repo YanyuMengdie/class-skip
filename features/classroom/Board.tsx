@@ -1,7 +1,8 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import { ReactFlow, ReactFlowProvider, Background, Controls, useReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowDown, Check, Eye, EyeOff, GripHorizontal, Lock, LockOpen, MessageCircleQuestion, Pencil } from 'lucide-react';
+import { ArrowDown, Eye, EyeOff, GripHorizontal, Lock, LockOpen, MessageCircleQuestion, Pencil } from 'lucide-react';
+import {StudyTools,StudyPanel} from './StudyUI';
 import { PassageReply } from '@/features/reader/skim/PassageReply';
 import type {Block, Cite, Room} from './lesson';
 import { Drawing } from './InkBoard';
@@ -16,19 +17,19 @@ export function Card({b,active,canvas,update,open,ask}:CardProps) {
   const [recall,setRecall]=useState(false);
   const [edit,setEdit]=useState(false);
   const [draft,setDraft]=useState('');
-  const quiz=b.kind==='quiz', answered=b.answer!==undefined;
   const max=Math.max(1,...b.rows.map(r=>Number(r[1])||0));
   return <article className={'cr-card'+(active?' selected':'')} data-id={b.id}>
     <header className="cr-handle">
-      {canvas&&<GripHorizontal size={16}/>}<small>{labels[b.kind]}</small>
+      {canvas&&<GripHorizontal size={16}/>}<small>{b.study?(b.rows.length&&b.kind==='quiz'?'随堂练习':b.title):labels[b.kind]}</small>
       <div className="nodrag">
-        {!quiz&&<button title={recall?'显示内容':'遮住内容，试着回忆'} onClick={()=>setRecall(!recall)}>{recall?<Eye size={15}/>:<EyeOff size={15}/>}</button>}
-        {b.kind==='note'&&<button title="编辑笔记" onClick={()=>{setDraft(b.text);setEdit(!edit);}}><Pencil size={14}/></button>}
+        <StudyTools b={b}/>
+        {!b.study&&<button title={recall?'显示内容':'遮住内容，试着回忆'} onClick={()=>setRecall(!recall)}>{recall?<Eye size={15}/>:<EyeOff size={15}/>}</button>}
+        {!b.study&&b.kind==='note'&&<button title="编辑笔记" onClick={()=>{setDraft(b.text);setEdit(!edit);}}><Pencil size={14}/></button>}
         <button title={b.locked?'允许 AI 修改':'锁定，禁止 AI 修改'} onClick={()=>update({...b,locked:!b.locked})}>{b.locked?<Lock size={15}/>:<LockOpen size={15}/>}</button>
         <button title="就这块提问" onClick={()=>ask(b)}><MessageCircleQuestion size={16}/></button>
       </div>
     </header>
-    <section className="nodrag nowheel">
+    {b.study?<section className="nodrag nowheel nopan"><StudyPanel b={b} open={open}/></section>:<section className="nodrag nowheel">
       {b.title&&<h3>{b.title}</h3>}
       {recall?<button className="cr-mask" onClick={()=>setRecall(false)}>试着复述，再点这里核对</button>:<>
         {b.steps&&<Drawing steps={b.steps}/>}
@@ -45,17 +46,12 @@ export function Card({b,active,canvas,update,open,ask}:CardProps) {
         {b.kind==='bars'&&b.rows.map(([label,n],i)=><div className="cr-bar" key={i}>
           {label}<b>{n}</b><div><i style={{width:100*Number(n)/max+'%',animationDelay:i*110+'ms'}}/></div>
         </div>)}
-        {quiz&&b.rows.map(([label,correct],i)=><button key={i} disabled={answered}
-          className={'cr-option '+(!answered?'':correct==='yes'?'right':b.answer===i?'wrong':'')}
-          onClick={()=>update({...b,answer:i})}><b>{'ABCDEF'[i]}</b>{label}{answered&&correct==='yes'&&<Check size={16}/>}</button>)}
-        {quiz&&answered&&<strong className="cr-feedback">{b.rows[b.answer!][1]==='yes'?'答对了':'再看一下标出的正确选项'}</strong>}
         {edit?<form onSubmit={e=>{e.preventDefault();if(draft.trim()){update({...b,text:draft.trim(),locked:true});setEdit(false);}}}>
           <textarea autoFocus maxLength={2000} value={draft} onChange={e=>setDraft(e.target.value)}/><button>保存并锁定</button>
-        </form>:b.text&&(!quiz||answered)&&<div className="cr-rich"><PassageReply text={b.text}/></div>}
-        {quiz&&answered&&<button onClick={()=>update({...b,answer:undefined})}>再试一次</button>}
+        </form>:b.text&&<div className="cr-rich"><PassageReply text={b.text}/></div>}
         <SourceLink cite={b.refs?.length?undefined:b.cite} refs={b.refs?.filter(c=>c.row===undefined)} open={open}/>
       </>}
-    </section>
+    </section>}
   </article>;
 }
 

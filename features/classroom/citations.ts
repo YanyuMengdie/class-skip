@@ -34,7 +34,7 @@ export function references(raw:unknown,pages:Record<string,Page>):Reference[]{
     const cite:Reference={doc:page.doc,name:page.name,page:page.page,quote};
     const row=coordinate(ref.row),col=coordinate(ref.col);
     if(ref!==a&&(row!==-1||col!==-1)){
-      if(row<1||row>=12||col<0||col>=6||!Array.isArray(rows[row])||typeof rows[row][col]!=='string')continue;
+      if(row<1||row>=37||col<0||col>=6||!Array.isArray(rows[row])||typeof rows[row][col]!=='string')continue;
       // If a cell explicitly names lectures, a different lecture's excerpt
       // must not appear as its source even if that excerpt exists.
       const actual=lectureNo(page.name);

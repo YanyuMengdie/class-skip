@@ -1,0 +1,24 @@
+.cr-root .cr-study-link{background:#eff4eb;color:var(--green);font-size:13px;padding:8px 10px}
+.cr-studio{z-index:60}
+.cr-root .cr-studio>section{width:min(94vw,550px);max-height:92dvh;gap:12px;overflow:auto;box-shadow:0 12px 48px #13271f24}
+.cr-studio .cr-row,.cr-studio-choice,.cr-studio-grid label,.cr-resume button{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.cr-studio .cr-studio-choice{width:fit-content;background:#f4f5ee;padding:3px;border-radius:9px;flex-wrap:wrap}
+.cr-studio input,.cr-studio select,.cr-studio textarea{display:block;min-width:0;max-width:100%;border-radius:8px;border:1px solid var(--line);padding:9px;background:white;font-size:14px;color:inherit}
+.cr-studio input[type=number]{width:54px;text-align:center;padding:5px}
+.cr-studio textarea{width:100%;margin:8px 0}
+.cr-studio summary{cursor:pointer;color:var(--green)}
+.cr-studio-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.cr-studio-grid label{border:1px solid var(--line);border-radius:8px;font-size:13px;padding:6px}
+.cr-studio-grid .is-on{background:#edf5ed;border-color:#adcab2}
+.cr-studio small{color:var(--muted);font-size:12px}
+.cr-resume{overflow:auto;max-height:128px;flex-shrink:0;border-bottom:1px solid var(--line);padding-bottom:7px}
+.cr-studio .cr-resume button{width:100%;justify-content:flex-start}
+.cr-resume span{text-overflow:ellipsis;overflow:hidden;white-space:nowrap;flex:1;text-align:left}
+.cr-resume small{white-space:nowrap}
+.cr-root .cr-tabs{overflow:auto;max-width:100%}
+.cr-card .cr-handle .nodrag{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;font-size:12px;flex-shrink:0;max-width:78%}
+.cr-handle small{min-width:0;overflow-wrap:anywhere}
+.cr-solo{padding-top:14px}
+.cr-root .cr-study-wait{font-size:13px;background:#fff8e8;padding:6px 12px;display:flex;align-items:center;justify-content:space-between}
+@media(max-width:1120px){.cr-root .cr-study-link svg{display:none}.cr-root .cr-top{gap:2px}.cr-top .cr-title{padding:0;border:0}}
+@media(max-width:610px){.cr-studio-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cr-root .cr-studio>section{padding:15px}.cr-studio .cr-studio-choice button{font-size:12px;padding:7px}.cr-root .cr-top b{display:none}.cr-root .cr-top button{padding:7px}.cr-top .cr-study-link{font-size:12px}.cr-root .cr-tabs button{flex-shrink:0}.cr-card .cr-handle{flex-wrap:wrap}.cr-card .cr-handle .nodrag{max-width:100%}}

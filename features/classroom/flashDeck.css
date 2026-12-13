@@ -1,0 +1,66 @@
+.fd {
+  container-type:inline-size;
+  min-width:0;
+  margin:10px 0;
+  font-size:14px;
+  color:var(--ink);
+  overflow-wrap:anywhere;
+  border-radius:12px;
+}
+.fd:focus-visible { outline:2px solid #99baab; outline-offset:4px; }
+.fd .fd-row,.fd .fd-entry { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
+.fd .fd-tools,.fd .fd-tags,.fd .fd-control,.fd .fd-entry { justify-content:space-between; }
+.fd .fd-tools { margin-bottom:10px; }
+.fd .fd-count { display:inline-flex; align-items:center; gap:7px; font-variant-numeric:tabular-nums; }
+.cr-root .fd button { font-size:13px; font-weight:600; line-height:1.45; min-height:32px; }
+.cr-root .fd .fd-tools button,.cr-root .fd .fd-entry button { padding:5px 7px; }
+.cr-root .fd button[aria-pressed=true],.cr-root .fd .fd-options button:not(:disabled):hover { background:#e2eee7; color:#225846; }
+.fd progress { display:block; width:100%; height:4px; border:none; border-radius:12px; overflow:hidden; appearance:none; margin:0 0 14px; background:#e5ede6; }
+.fd progress::-webkit-progress-bar { background:#e5ede6; }
+.fd progress::-webkit-progress-value { background:#458472; }
+.fd progress::-moz-progress-bar { background:#458472; }
+.fd .fd-face {
+  padding:16px clamp(14px,4cqw,28px) 24px;
+  border-radius:14px;
+  border:1px solid #dedac8;
+  background:linear-gradient(155deg,#fffcf0,#fffefb 54%);
+  box-shadow:0 4px 0 -1px #f2f0e5,0 5px 0 -1px #dfdece;
+  min-height:165px;
+}
+.fd .fd-back { background:linear-gradient(155deg,#edf6f0,#fffffc 56%); border-color:#c7ddd1; }
+.fd .fd-tags { color:#785b28; font-size:12px; font-weight:600; }
+.fd .fd-back .fd-tags { color:#296454; }
+.fd .fd-question { font-size:17px; font-weight:600; text-align:center; padding:22px 0; line-height:1.65; }
+.fd .fd-back .fd-question { font-size:14px; text-align:left; padding:4px 0; }
+.cr-root .fd .fd-answer { border-top:1px dashed #c7ddd1; padding:14px 0 8px; font-size:15px; line-height:1.75; }
+.fd .fd-gap { display:block; min-width:64px; border-radius:6px; padding:3px; text-align:center; font-weight:600; color:#866637; background:#f7efd9; }
+.fd .fd-back .fd-test { background:#f1f8f2; }
+.fd .fd-hint { padding:8px 12px; background:#f6f0df; border-radius:8px; color:#695529; font-size:13px; }
+.fd .fd-control { margin:17px 0 6px; }
+.fd .fd-ratings { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; padding:3px 0; }
+.cr-root .fd .fd-ratings button { flex-direction:column; padding:9px 2px; background:#eef5f0; gap:3px; color:#245946; }
+.cr-root .fd .fd-ratings button:nth-child(-n+2) { background:#fbf4e7; color:#78521c; }
+.cr-root .fd .fd-ratings button:not(:disabled):hover { box-shadow:inset 0 0 0 1px currentColor; }
+.fd small { display:block; color:var(--muted); font-size:12px; font-weight:400; }
+.fd .fd-shortcut { display:flex; align-items:center; justify-content:center; gap:5px; padding-top:4px; }
+.fd .fd-rest { display:flex; flex-direction:column; gap:12px; justify-content:center; align-items:center; text-align:center; }
+.fd .fd-rest b { font-size:18px; }
+.fd .fd-summary { margin:12px 0; }
+.fd .fd-catalog { max-height:min(55dvh,560px); overflow:auto; overscroll-behavior:contain; }
+.fd .fd-entry { border-bottom:1px solid var(--line); padding:12px 0; }
+.fd .fd-entry>div:first-child { flex:1 1 210px; min-width:0; }
+.fd .fd-entry small { margin-top:4px; }
+.cr-root .fd .fd-options button { border:1px solid var(--line); }
+.cr-root .fd .fd-danger { color:#953e2b; }
+.fd .fd-edit label { display:block; font-size:13px; margin:10px 0; }
+.cr-root .fd .fd-cloze { background:#f2efe3; color:#604e2e; margin-bottom:5px; }
+.fd .fd-edit textarea { display:block; width:100%; resize:vertical; border:1px solid var(--line); border-radius:8px; padding:8px; background:#fff; font:inherit; color:inherit; margin-top:4px; }
+.fd .fd-edit .fd-row { justify-content:flex-end; margin-top:10px; }
+.fd .fd-edit td { min-width:155px; }
+@container (max-width:370px) {
+  .fd .fd-ratings { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .fd .fd-question { font-size:15px; }
+}
+@media (pointer:coarse) {
+  .cr-root .fd button { min-height:40px; }
+}

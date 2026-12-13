@@ -1,7 +1,10 @@
 import {appendInk, inkContext, inkRows, type InkStep} from './ink';
 import {references, type Reference} from './citations';
 import type {Desk, ReadingContext} from './lectureDesk';
-export type View = 'page' | 'canvas' | 'ink';
+import type {AtlasState} from './atlasModel';
+import type {QuizPack} from './quizStudioModel';
+import type {Deck} from './flashDeckModel';
+export type View = 'page' | 'canvas' | 'ink' | 'atlas';
 export type Material = {id:string; name:string; count:number; enabled:boolean; sessionId?:string};
 export type Book = {pages:string[]; file:File};
 export type Page = {doc:string; page:number; text:string; name:string};
@@ -10,10 +13,13 @@ export type Visual = 'flow'|'map'|'table'|'bars'|'note'|'quiz'|'ink';
 export type Action = {
   kind:Visual|'say'|'plan'|'focus'; title:string; text:string; rows:string[][];
   view:View; target:string; cite?:Cite; refs?:Reference[];
+  topic?:string; experiment?:string; related?:string[];
 };
-export type Block = Action & {id:string; x:number; y:number; answer?:number; locked?:boolean; steps?:InkStep[]};
+export type Block = Action & {id:string; x:number; y:number; answer?:number; locked?:boolean; steps?:InkStep[];
+  study?:QuizPack|Deck; originals?:string[]};
 export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; refs?:Reference[]; block?:string; stepId?:string};
 export type Room = {
+  atlas?:AtlasState;
   desk?:Desk;
   id:string; name:string; updated:number; docs:Material[]; messages:Message[]; board:Block[];
   plan:string[]; step:number; preferred:View|'auto'; view:View; focus?:string; draft:string;
@@ -63,7 +69,9 @@ export function parseAction(raw:unknown, pages:Record<string,Page>):Action | und
   const kind=clip(a.kind) as Action['kind'], title=clip(a.title,240), text=clip(a.text);
   const rows:string[][]=Array.isArray(a.rows)?a.rows.slice(0,12).filter(Array.isArray).map(r=>r.slice(0,6).map(v=>clip(v,500))):[];
   const refs=references(raw,pages);
-  const base={title,text,rows,view:a.view==='canvas'?'canvas' as const:'page' as const,target:clip(a.target,64),cite:refs[0],refs};
+  const base={title,text,rows,view:a.view==='canvas'?'canvas' as const:'page' as const,target:clip(a.target,64),cite:refs[0],refs,
+    topic:clip(a.topic,80)||undefined,experiment:clip(a.experiment,100)||undefined,
+    related:Array.isArray(a.related)?a.related.slice(0,15).map(s=>clip(s,64)).filter(Boolean):undefined};
   switch (kind) {
     case 'ink': {
       const commands=inkRows(rows);
@@ -112,8 +120,8 @@ export function applyAction(r:Room,a:Action,id:string):Room {
   if(a.kind==='say') return {...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite,refs:a.refs}]};
   const target=r.board.find(b=>b.id===a.target);
   if(a.kind==='focus') return target?{...r,focus:target.id}:r;
-  const old=target?.locked||target?.kind==='ink'?undefined:target;
-  const block:Block={...a,id:old?.id??id,x:old?.x??(r.board.length%2)*425,
+  const old=target?.locked||target?.kind==='ink'||target?.study||target?.kind==='quiz'?undefined:target;
+  const block:Block={...a,originals:old?.originals,id:old?.id??id,x:old?.x??(r.board.length%2)*425,
     y:old?.y??Math.floor(r.board.length/2)*630};
   return {...r,view:r.preferred==='auto'?a.view:r.preferred,focus:block.id,
     board:old?r.board.map(b=>b.id===old.id?block:b):[...r.board,block],
@@ -125,8 +133,12 @@ export function prompt(r:Room, request:string, pages:Record<string,Page>,languag
   return JSON.stringify({
     language,request,layout:r.preferred,outline:r.plan,step:r.step+1,focus:r.focus,...context,
     history:r.messages.slice(-16).map(m=>[m.role,m.text.slice(0,650)]),
-    board:[...r.board.filter(b=>b.id!==r.focus).slice(-9),...r.board.filter(b=>b.id===r.focus)].map(b=>({
-      id:b.id,locked:!!b.locked,title:b.title,kind:b.kind,content:b.kind==='ink'?inkContext(b):JSON.stringify([b.text,b.rows]).slice(0,1400),answer:b.answer===undefined?null:b.rows[b.answer][0]
+    board:[...r.board.filter(b=>b.id!==r.focus).slice(r.preferred==='atlas'?-26:-9),...r.board.filter(b=>b.id===r.focus)].map(b=>({
+      id:b.id,locked:!!b.locked||!!b.study,title:b.title,kind:b.study?.type??b.kind,topic:b.topic,experiment:b.experiment,
+      selected:r.atlas?.selected?.includes(b.id),hidden:r.atlas?.hidden?.includes(b.id),
+      content:b.study?.type==='quiz'?b.study.questions.map(q=>q.question).join(' | ').slice(0,900)
+        :b.study?.type==='flashcard'?b.study.items.map(c=>c.front).join(' | ').slice(0,900)
+        :b.kind==='ink'?inkContext(b):JSON.stringify([b.text,b.rows]).slice(0,1400),answer:b.answer===undefined?null:b.rows[b.answer]?.[0]
     })),
     documents:r.docs.filter(d=>d.enabled).map((d,i)=>['D'+(i+1),d.name,d.count]),
     excerpts:Object.fromEntries(Object.entries(pages).map(([key,p])=>[key,p.text]))
