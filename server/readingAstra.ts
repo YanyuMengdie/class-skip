@@ -1,5 +1,6 @@
 import { ExamAstraError, requestAstraResponse, toOpenAISchema } from './examAstra.js';
 import { localAstraProxy } from './examAstraProxy.js';
+import { streamLesson } from './lessonStream.js';
 
 export const READING_ASTRA_BODY_LIMIT = 48 * 1024 * 1024;
 export const READING_ASTRA_FILE_LIMIT = 32 * 1024 * 1024;
@@ -106,7 +107,13 @@ export async function requestReadingAstra(apiKey: string, raw: unknown, options:
   return result;
 }
 
+export function readingRoute(key: string, body: unknown, options: {signal: AbortSignal}) {
+  return record(body) && body.profile === 'classroom'
+    ? streamLesson(key, body.lesson, options.signal)
+    : requestReadingAstra(key, body, options);
+}
+
 export function readingAstraProxy(readKey: () => string) {
   return localAstraProxy({ name: 'class-skip-reading-gemini', path: '/api/reading/gemini',
-    maxBodyBytes: READING_ASTRA_BODY_LIMIT, readKey, request: requestReadingAstra });
+    maxBodyBytes: READING_ASTRA_BODY_LIMIT, readKey, request: readingRoute });
 }

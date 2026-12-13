@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import { LessonStream } from './lessonStream.js';
 import { ASTRA_MODEL, ExamAstraError, requestExamAstra } from './examAstra.js';
 
 const loopback = (value: string) => ['localhost', '127.0.0.1', '[::1]', '::1', '::ffff:127.0.0.1'].includes(value.toLowerCase());
@@ -67,6 +68,7 @@ export function localAstraProxy(config: {
         const apiKey = config.readKey(request);
         if (!apiKey.trim()) throw new ExamAstraError('not_configured', 503, 'Model API key is not configured.');
         const result = await config.request(apiKey, await readBody(request, config.maxBodyBytes), { signal: controller.signal });
+        if (result instanceof LessonStream) return await result.send(response);
         send(200, result);
       } catch (error) {
         const safe = error instanceof ExamAstraError ? error : new ExamAstraError('unavailable', 500, 'Model service unavailable.');

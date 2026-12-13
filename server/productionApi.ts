@@ -1,4 +1,5 @@
 import { gunzipSync } from 'node:zlib';
+import { LessonStream } from './lessonStream.js';
 import { consumeStoredPayload } from './storedPayload.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { once } from 'node:events';
@@ -57,6 +58,7 @@ export function modelHandler(options: { key: string | ((request: Request) => str
         catch { throw new ExamAstraError('invalid_request', 400, '无法识别暂存资料。'); }
       }
       const result = await options.request(key, input, { signal: controller.signal });
+      if (result instanceof LessonStream) return await result.send(response);
       await json(response, 200, result);
     } catch (error) {
       const safe = failure(error);

@@ -6,6 +6,7 @@ import { LocalSyllabusBrief } from '@/features/canvas/brief/LocalSyllabusBrief';
 import { isLocalUser, isCloudUser } from '@/services/workspaceUser';
 import { syncLocalWorkspace } from '@/services/syncLocalWorkspace';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Presentation } from 'lucide-react';
 import ReactMarkdown from '@/shared/i18n/ExplanationMarkdown';
 import {
   Archive,
@@ -112,6 +113,8 @@ import { LibraryFolderTree } from './LibraryFolderTree';
 import { getFolderPath } from './libraryFolders';
 import { dashboardFeatures, isDashboardFeatureVisible } from '@/shared/dashboardFeatures';
 import './libraryFolders.css';
+
+const Classroom = React.lazy(() => import('@/features/classroom/Classroom'));
 
 type DashboardTab = 'library' | 'jointReview' | 'reluctant' | 'calendar' | 'memo' | 'energy' | 'growth' | 'profile' | 'settings';
 
@@ -350,6 +353,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     catch (error) { setLocalCopyMessage(error instanceof Error ? error.message : '同步未完成，本机资料仍然保留。'); }
     finally { setCopyingLocal(false); }
   };
+  const [classroom, setClassroom] = useState(false);
   const [activeTab, setActiveTab] = useState<DashboardTab>(isDashboardFeatureVisible(initialTab) ? initialTab : 'library');
   const [sessions, setSessions] = useState<CloudSession[]>([]);
   const [jointReviewPacks, setJointReviewPacks] = useState<JointReviewPack[]>([]);
@@ -2930,6 +2934,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     </div>
   );
 
+  if (classroom) return <React.Suspense fallback={<div className="p-8">{text('正在打开复习教室…','Opening classroom…')}</div>}>
+    <Classroom key={user?.uid || 'local'} owner={user?.uid || 'local'} language={language} files={activeFiles} back={() => setClassroom(false)} />
+  </React.Suspense>;
+
   const renderActiveTab = () => {
     if (activeTab === 'jointReview') return renderJointReview();
     if (activeTab === 'reluctant') return renderReluctant();
@@ -2972,6 +2980,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <nav className="craft-dashboard-nav p-3 space-y-1">
           {[
             { id: 'library', icon: Cloud, label: text('资料库', 'Library') },
+            { id: 'classroom', icon: Presentation, label: text('复习教室', 'Classroom') },
             { id: 'mistakes', icon: PencilLine, label: text('错题本', 'Mistakes') + ' · ' + mistakeCount() },
             { id: 'jointReview', icon: BookOpen, label: text('联合复习', 'Combined review') },
             { id: 'reluctant', icon: Coffee, label: text('我现在不想学', "I don't want to study") },
@@ -2985,7 +2994,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={() => item.id==='mistakes' ? onMistakes?.() : setActiveTab(item.id as DashboardTab)}
+              onClick={() => item.id==='classroom' ? setClassroom(true) : item.id==='mistakes' ? onMistakes?.() : setActiveTab(item.id as DashboardTab)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold transition-colors ${
                 activeTab === item.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:bg-white/70'
               }`}
@@ -3108,7 +3117,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <div className="flex gap-2 min-w-max">
             {[
               { id: 'library', icon: Cloud, label: text('资料库', 'Library') },
-              { id: 'mistakes', icon: PencilLine, label: text('错题本', 'Mistakes') + ' · ' + mistakeCount() },
+              { id: 'classroom', icon: Presentation, label: text('复习教室', 'Classroom') },
+            { id: 'mistakes', icon: PencilLine, label: text('错题本', 'Mistakes') + ' · ' + mistakeCount() },
             { id: 'jointReview', icon: BookOpen, label: text('联合复习', 'Review') },
               { id: 'reluctant', icon: Coffee, label: text('不想学', 'Low energy') },
               { id: 'calendar', icon: CalendarDays, label: text('课程与日历', 'Courses & calendar') },
@@ -3121,7 +3131,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => item.id==='mistakes' ? onMistakes?.() : setActiveTab(item.id as DashboardTab)}
+                onClick={() => item.id==='classroom' ? setClassroom(true) : item.id==='mistakes' ? onMistakes?.() : setActiveTab(item.id as DashboardTab)}
                 className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold ${
                   activeTab === item.id ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'
                 }`}
