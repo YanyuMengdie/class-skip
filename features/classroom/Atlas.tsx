@@ -344,7 +344,7 @@ function Stage({room,reveal,change,update,ask,open,onAction}:Props){
         <button type="button" onClick={()=>setEdge({...edge,source:edge.target,target:edge.source})}>反向</button>
         {links.some(l=>visibleLink(l,edge))&&<button type="button" onClick={()=>{patch({links:state.links?.filter(e=>!visibleLink(e,edge))});setPanel(undefined);}}>删除连线</button>}
       </form>}
-      {panel==='delete'&&<><p>将删除选中且未锁定的板书和关联的练习进度。可以撤销。</p><button className="cr-solid" onClick={()=>run('delete',selected)}>确认删除</button></>}
+      {panel==='delete'&&<><p>将删除选中板书和关联的练习进度。锁定的板书和已放进我的讲义的练习会保留。可以撤销。</p><button className="cr-solid" onClick={()=>run('delete',selected)}>确认删除</button></>}
       {panel==='clear'&&<><p>清除本课堂的全部手写批注？</p><button className="cr-solid" onClick={()=>{patch({strokes:[]});setPanel(undefined);}}>确认清除</button></>}
     </div>}
   </div>;

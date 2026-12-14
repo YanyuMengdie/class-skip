@@ -24,7 +24,8 @@ export const position=(d:Desk,id:string):PageState=>d.positions?.[id]??{page:1,z
 export function currentLayout(r:Room):Layout{
   const mode=r.desk?.layout;
   if(mode&&(r.docs.length||!panes[mode].includes('reader')))return mode;
-  return r.docs.length?(r.board.length?'three':'read'):(r.board.length?'old':'talk');
+  const hasBoard=r.board.length>0||!!r.notebook;
+  return r.docs.length?(hasBoard?'three':'read'):(hasBoard?'old':'talk');
 }
 export function withPane(r:Room,p:Pane):Room{
   const mode=currentLayout(r);

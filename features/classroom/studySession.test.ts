@@ -33,6 +33,18 @@ describe('shared classroom practice',()=>{
     expect(scopePages('lecture 9',pages)).toEqual({});
     expect(Object.keys(scopePages('第 7 讲',pages))).toEqual(['D2P2']);
   });
+  it('uses the most recent conversation for 考考我 without reusing a stale focused board or overriding a named lecture',async()=>{
+    const room=fixture();
+    room.focus='b';
+    room.messages=[{role:'user',text:'How many sides in a triangle?'},{role:'teacher',text:'Three sides.',cite:a.cite}];
+    output.push([q],[q]);
+    await request('围绕刚才的内容出一道新选择题让我试试。',room);
+    expect(inputs[0].lastExchange.answer).toBe('Three sides.');
+    expect(inputs[0].study.blocks).toEqual([]);
+    await request('考考我 L07，给我一道单选题',room);
+    expect(inputs[1].lastExchange).toBeUndefined();
+    expect(Object.keys(inputs[1].excerpts)).toEqual(['D2P2']);
+  });
   it('keeps mixed kinds in order, retries only missing questions and creates one resumable set',async()=>{
     output.push([q,q],[{...q,kind:'case',options:[],question:'Explain a case.',correct:[],answer:'Three',rubric:['side count']}]);
     await expect(request('关于lecture6，给我两道单选题，一道应用题')).rejects.toThrow('缺项');

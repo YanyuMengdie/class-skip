@@ -2,6 +2,7 @@ import {references,lectureLabel} from './citations';
 import {atlasAdded,atlasCommand,atlasPatch,connect,heading,lenses} from './atlasModel';
 import {createDeck,deckSummary,type FlashItem} from './flashDeckModel';
 import {uid,type Room,type Block,type Page} from './lesson';
+import {collectTurns} from './notebook';
 import {withPane,type ReadingContext} from './lectureDesk';
 import {createQuiz,summary,type QuizQuestion,type QuizGrade} from './quizStudioModel';
 import {decodeQuestion,decodeCard,fromQuestions,legacy,maxItems,overview,scopePages,studyBlock,textOf,type StudySpec} from './studyTools';
@@ -120,7 +121,14 @@ export async function runStudy(r:Room,request:string,spec:StudySpec,all:Record<s
   const direct=task==='organize'&&directCommand(request);
   if(direct==='show')return room=>atlasCommand(room,'show');
   if(direct)return organize([{command:direct}],r.board);
-  const relevant=chosen?selected:editing?r.board:!spec.doc&&!spec.weak&&/刚才|这[个道一]|当前|再来|再出|考考我/.test(request)?r.board.filter(b=>b.id===r.focus):[];
+  // After ordinary conversation the focused board can be many turns old.
+  // Use the just-completed exchange only for follow-ups without a narrower scope.
+  const recent=!chosen&&!editing&&!spec.weak&&!spec.doc&&pages===all&&!context.selection&&!context.lectureNote
+    &&/刚才|这段|上面|考考我|quiz me on (?:this|that)/i.test(request)
+    ?collectTurns(r.messages).get(r.messages.length-1):undefined;
+  const lastExchange=recent?.type==='dialogue'&&recent.refs.every(ref=>docs.has(ref.doc))
+    ?{question:recent.title.slice(0,600),answer:recent.text.slice(0,4200)}:undefined;
+  const relevant=chosen?selected:editing?r.board:!lastExchange&&!spec.doc&&!spec.weak&&/刚才|这[个道一]|当前|再来|再出|考考我/.test(request)?r.board.filter(b=>b.id===r.focus):[];
   const blocks=relevant.filter(b=>!b.cite||enabled.some(d=>d.id===b.cite!.doc)&&(editing||docs.has(b.cite.doc)));
   if(!editing&&!Object.keys(pages).length&&spec.doc&&!context.regionImage)throw Error('所选讲义没有可用的文字，试试框选原页出题。');
   if((editing||chosen)&&!blocks.length)throw Error('请先选中板书，并勾选对应的讲义。');
@@ -136,8 +144,8 @@ export async function runStudy(r:Room,request:string,spec:StudySpec,all:Record<s
     const b=studyBlock(createDeck(fromQuestions(qs)),'错题与不确定项 · '+qs.length+' 张');
     return room=>insertBlock(room,b,chosen);
   }
-  const inputs={language,request,...(editing?{}:context),
-    topic:!blocks.length&&!docs.size?r.plan[r.step]||r.name:undefined,
+  const inputs={language,request,lastExchange,...(editing?{}:context),
+    topic:!lastExchange&&!blocks.length&&!docs.size?r.plan[r.step]||r.name:undefined,
     reading:editing?undefined:context.reading?.filter(v=>Object.hasOwn(pages,v.source)),
     documents:enabled.flatMap((d,i)=>docs.has(d.id)?[['D'+(i+1),d.name,d.count]]:[]),
     excerpts:task==='organize'?{}:Object.fromEntries(Object.entries(pages).map(([key,p])=>[key,p.text]))};

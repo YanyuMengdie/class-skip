@@ -3,12 +3,12 @@ import {Columns2,Columns3,MessagesSquare,PanelLeftOpen} from 'lucide-react';
 import {layouts,panes,proportions,type Layout,type Pane} from './lectureDesk';
 
 const icons={three:Columns3,old:MessagesSquare,study:Columns2,read:PanelLeftOpen,talk:MessagesSquare};
-export function LayoutPicker({mode,hasDocs,choose}:{mode:Layout;hasDocs:boolean;choose:(m:Layout)=>void}){
+export function LayoutPicker({mode,hasDocs,choose,single}:{mode:Layout;hasDocs:boolean;choose:(m:Layout)=>void;single?:boolean}){
   if(!hasDocs)return null;
   return <nav className="cr-layouts" aria-label="课堂布局">
     {(['three','read','study','old'] as const).map(m=>{
       const Icon=icons[m];
-      return <button key={m} aria-pressed={mode===m} onClick={()=>choose(m)}><Icon size={15}/>{layouts[m]}</button>;
+      return <button key={m} aria-pressed={!single&&mode===m} onClick={()=>choose(m)}><Icon size={15}/>{layouts[m]}</button>;
     })}
   </nav>;
 }

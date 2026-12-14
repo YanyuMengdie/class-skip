@@ -11,15 +11,15 @@ import { SourceLink, TableSources } from './Sources';
 type Props={
   room:Room; reveal:number; update:(b:Block)=>void; open:(c:Cite)=>void; ask:(b:Block)=>void;
 };
-type CardProps=Omit<Props,'room'|'reveal'> & {b:Block;active:boolean;canvas?:boolean};
+type CardProps=Omit<Props,'room'|'reveal'> & {b:Block;active:boolean;canvas?:boolean;excerpt?:boolean};
 const labels={flow:'步骤',table:'对比表',note:'板书',quiz:'随堂练习',map:'关系图',bars:'数据',say:'',plan:'',focus:'',ink:'手写白板'};
-export function Card({b,active,canvas,update,open,ask}:CardProps) {
+export function Card({b,active,canvas,update,open,ask,excerpt}:CardProps) {
   const [recall,setRecall]=useState(false);
   const [edit,setEdit]=useState(false);
   const [draft,setDraft]=useState('');
   const max=Math.max(1,...b.rows.map(r=>Number(r[1])||0));
   return <article className={'cr-card'+(active?' selected':'')} data-id={b.id}>
-    <header className="cr-handle">
+    {!excerpt&&<header className="cr-handle">
       {canvas&&<GripHorizontal size={16}/>}<small>{b.study?(b.rows.length&&b.kind==='quiz'?'随堂练习':b.title):labels[b.kind]}</small>
       <div className="nodrag">
         <StudyTools b={b}/>
@@ -28,7 +28,7 @@ export function Card({b,active,canvas,update,open,ask}:CardProps) {
         <button title={b.locked?'允许 AI 修改':'锁定，禁止 AI 修改'} onClick={()=>update({...b,locked:!b.locked})}>{b.locked?<Lock size={15}/>:<LockOpen size={15}/>}</button>
         <button title="就这块提问" onClick={()=>ask(b)}><MessageCircleQuestion size={16}/></button>
       </div>
-    </header>
+    </header>}
     {b.study?<section className="nodrag nowheel nopan"><StudyPanel b={b} open={open}/></section>:<section className="nodrag nowheel">
       {b.title&&<h3>{b.title}</h3>}
       {recall?<button className="cr-mask" onClick={()=>setRecall(false)}>试着复述，再点这里核对</button>:<>

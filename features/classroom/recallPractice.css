@@ -1,0 +1,103 @@
+.cr-recall {
+  --rc-wire:#86a695; --rc-tint:#e6f0e8; --rc-note:#fff4e2; --rc-warm:#884f1d;
+  display:flex; flex:1; min-height:0; flex-direction:column;
+  background:#f3f5ef; container-type:inline-size;
+}
+.cr-recall * { min-width:0; box-sizing:border-box }
+.cr-rc-header,.cr-rc-actions,.cr-rc-scope,.cr-rc-toolbar,.cr-rc-pages,.cr-rc-toolbar>div,.cr-rc-bottom {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.cr-rc-header {
+  padding:8px 13px; background:var(--paper);
+  border-bottom:1px solid var(--line); color:var(--green);
+}
+.cr-rc-header strong { flex:1; margin-inline:6px; white-space:nowrap }
+.cr-rc-header button,.cr-rc-toolbar button,.cr-rc-scope button { font-size:13px; padding:6px 8px }
+.cr-rc-scroll { overflow:auto; flex:1; padding:clamp(10px,3cqi,30px); scrollbar-width:thin }
+.cr-rc-setup,.cr-rc-paper {
+  border:1px solid var(--line); border-radius:15px; background:var(--paper);
+  box-shadow:0 3px 16px #14302106; overflow-wrap:anywhere;
+}
+.cr-rc-setup { padding:clamp(15px,4cqi,30px); width:min(100%,515px); margin:4cqi auto }
+.cr-rc-setup>svg { color:var(--green) }
+.cr-rc-setup h3 { font:600 21px/1.45 Georgia,'Songti SC','SimSun',serif; margin:9px 0 20px }
+.cr-rc-setup form,.cr-rc-setup fieldset,.cr-rc-setup label { display:grid; gap:14px; margin:0; padding:0; border:none }
+.cr-rc-setup label { gap:5px; font-size:13px; color:var(--green) }
+.cr-root .cr-rc-setup label:focus-within { outline:none }
+.cr-root .cr-rc-setup input:focus-visible { outline:2px solid #9b763e }
+.cr-recall select { color:var(--green); border:1px solid var(--line); background:var(--paper); font-size:14px; border-radius:9px; padding:9px; text-overflow:ellipsis; width:100% }
+.cr-rc-actions { margin-top:12px; justify-content:center; font-size:13px; color:var(--green) }
+.cr-rc-actions .cr-pulse { margin-right:auto }
+.cr-rc-error { color:var(--rc-warm); background:var(--rc-note); padding:9px; border-radius:9px }
+.cr-rc-scope { gap:3px; color:var(--green) }
+.cr-rc-pages { gap:7px }
+.cr-root .cr-rc-pages input[type=number] { width:min(30%,98px) }
+.cr-rc-practice { margin:0 auto; width:min(100%,880px) }
+.cr-rc-toolbar { margin-bottom:9px; font-size:13px; color:var(--muted) }
+.cr-rc-toolbar>div { margin-left:auto; gap:3px; font-variant-numeric:tabular-nums }
+.cr-rc-toolbar>span,.cr-rc-toolbar>select { flex:1 1 150px; overflow-wrap:anywhere }
+.cr-rc-toolbar>span { padding:0 5px }
+.cr-rc-toolbar>select { font-size:13px; padding-block:6px }
+.cr-rc-paper {
+  overflow:hidden; container-type:inline-size;
+  background:radial-gradient(#e1e7da .9px,transparent 1px) 0 0/16px 16px,#fafbf6;
+}
+.cr-rc-refs { margin:12px 12px 0; display:flex; gap:6px; flex-wrap:wrap }
+.cr-root .cr-rc-refs .cr-source { margin:0; background:#edf3ea }
+.cr-rc-graph { position:relative; isolation:isolate; display:grid; justify-items:center; padding:28px 16px }
+.cr-rc-refs+.cr-rc-graph { padding-top:16px }
+.cr-rc-wires { position:absolute; inset:0; pointer-events:none; z-index:-1 }
+.cr-rc-wires marker path { fill:var(--rc-wire) }
+.cr-rc-wires g { stroke:var(--rc-wire) }
+.cr-rc-graph h3 {
+  font:550 21px/1.4 Georgia,'Songti SC','SimSun',serif;
+  text-align:center; background:var(--rc-tint); border-radius:12px; margin:0; padding:11px 22px;
+}
+.cr-rc-branches { width:min(100%,640px); margin-top:61px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start }
+.cr-rc-triple .cr-rc-branches { grid-template-columns:repeat(3,minmax(0,1fr)); width:100% }
+.cr-rc-branch { display:grid; justify-items:center; align-items:center }
+.cr-rc-branch .cr-rc-node {
+  width:min(100%,230px); display:flex; align-items:center; justify-content:center;
+  gap:9px; background:var(--paper); border:1px solid var(--line); border-radius:11px;
+  padding:4px 16px; min-height:55px; cursor:text;
+}
+.cr-rc-node span { flex:none; font-weight:550; font-size:16px; max-width:56%; overflow-wrap:anywhere }
+.cr-root .cr-rc-node input[type=text] {
+  min-width:0; flex:1; width:100%; font:500 16px/1.45 system-ui,sans-serif; text-align:center; color:var(--green); padding:6px 1px 3px;
+  min-height:38px; background:transparent; border:0; border-bottom:1.5px dashed var(--rc-wire); border-radius:0;
+}
+.cr-root .cr-rc-node:focus-within,.cr-rc-node[data-target] { border-color:var(--green); box-shadow:0 0 0 3px var(--rc-tint); outline:none }
+.cr-rc-node[data-result=correct] { background:var(--rc-tint); border-color:var(--rc-wire) }
+.cr-rc-node[data-result=review],.cr-rc-feedback { background:var(--rc-note) }
+.cr-rc-clue { margin-top:40px; font-size:16px; padding:2px; text-align:center; font-weight:500; background:#fafbf6 }
+.cr-rc-feedback { font-size:13px; color:var(--rc-warm); margin-top:12px; border-radius:8px; padding:6px 10px; text-align:center }
+.cr-rc-feedback:empty { display:none }
+.cr-rc-feedback[data-ok=true] { color:var(--green); background:var(--rc-tint) }
+.cr-rc-bottom { padding:12px 16px; gap:10px; justify-content:space-between; border-top:1px solid var(--line); background:var(--paper) }
+.cr-rc-bottom span { flex:1; color:#536e63; font-size:13px; text-align:center }
+.cr-rc-bottom button { color:var(--green); flex:none }
+@container (max-width:540px){
+  .cr-rc-triple .cr-rc-branches { grid-template-columns:minmax(0,1fr); padding-left:17px; gap:18px; margin-top:46px }
+  .cr-rc-triple .cr-rc-branch { grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:28px }
+  .cr-rc-triple .cr-rc-clue { margin-top:0 }
+  .cr-rc-triple .cr-rc-feedback { grid-column:1/-1 }
+  .cr-rc-graph { padding:20px 9px }
+  .cr-rc-graph h3 { font-size:19px; padding:10px 16px }
+  .cr-rc-branches { gap:8px }
+  .cr-rc-branch .cr-rc-node { padding-inline:7px; gap:4px }
+  .cr-rc-clue,.cr-rc-node span { font-size:15px }
+  .cr-rc-feedback { padding:6px }
+  .cr-rc-bottom { padding:10px 8px; gap:7px }
+  .cr-rc-bottom span { order:-1; flex:1 1 100% }
+  .cr-rc-bottom button { padding-inline:8px }
+}
+@container (max-width:360px){
+  .cr-rc-header { padding:6px 5px; gap:1px }
+  .cr-rc-setup { padding:13px; margin:0 }
+  .cr-rc-toolbar { font-size:12px }
+  .cr-rc-toolbar button { padding-inline:5px }
+}
+@media (pointer:coarse){
+  .cr-recall button,.cr-root .cr-rc-node input[type=text] { min-height:44px }
+  .cr-root .cr-rc-setup input:not([type=checkbox]),.cr-recall select { font-size:16px }
+}

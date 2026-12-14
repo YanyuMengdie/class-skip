@@ -27,7 +27,8 @@ function amount(raw?:string){
 export function studyIntent(raw:string):StudySpec|undefined{
   // Keep lecture and page numbers out of quantity parsing, but retain the
   // actual request verbatim for generation and source filtering elsewhere.
-  const t=raw.normalize('NFKC').toLowerCase().replace(/(?:lecture|lec|l|p)\s*\d+/g,'#').replace(/\s+/g,'');
+  const normalized=raw.normalize('NFKC').toLowerCase();
+  const t=normalized.replace(/(?:lecture|lec|l|p)\s*\d+/g,'#').replace(/\s+/g,'');
   // An explanation or re-test action can append an entire previous question.
   // A word like 分组 in that quoted passage is not a whiteboard instruction.
   if(/^请?(?:用白话|用手写白板)?(?:解释|讲解|分析)(?:这|那|刚才)/.test(t))return;
@@ -37,6 +38,14 @@ export function studyIntent(raw:string):StudySpec|undefined{
     if(kind)return {task:'quiz',mode:'practice',kinds:[kind],weak:false};
   }
   if(/(?:不要|先不|(?<!分)别|不用|不想)(?:再|给我)?(?:出|生成|做|考|练|整理|拼|合并|隐藏|分组)/.test(t))return;
+  if(/(?:不要|先不|(?<!分)别|不用|不想|不需要|无需|取消)[^,。!?]{0,12}(?:题|考我|考考|练习|quiz|测验|卡片|闪卡|flashcard)/.test(t)||
+     /\b(?:no|without|don['’]?t|do not|stop)\b[^.?!,]{0,36}\b(?:quiz\w*|questions?|flashcards?|test\w*)\b/.test(normalized))return;
+  // Avoid interpreting references to an existing exercise (including English
+  // "question") or scientific terminology such as 实验分组 as new work.
+  const explicit=new RegExp('(?:出|来|生成|给我|做|练)(?:一套|几|'+quantity+')(?:道|个|题|[单双多]|应用|案例|判断)|出题|考考我');
+  const asksAbout=/为什么|怎么|如何|什么是|是什么|什么意思|哪里|哪儿|讲解|解释|说说|讲讲|介绍|区别|没懂|不明白|不懂|错了|不理解|没看懂|第[一二两三四五六七八九十\d]+题/.test(t)||
+    /\b(?:why|how|what|which|explain|understand|clarify)\b/.test(normalized);
+  if(asksAbout&&!explicit.test(t)&&!/(?:出|生成|制作|做成|来一套|考我|帮我把|请把|give|generate|create|make|askme|quizme)/.test(t))return;
   // Commands to move existing blocks can mention quizzes, matching and decks.
   if(/拼成|合并|汇成|拼到|拼起来|合成一张|整合成|拼凑|拼表|merge/.test(t))return {task:'merge'};
   const visibility=/隐藏|收起|折叠|全部显示|显示全部|显示所有|恢复全部|只[留看]|只显示|遮[住掉]|回到全图|全局视图/;
@@ -47,12 +56,13 @@ export function studyIntent(raw:string):StudySpec|undefined{
   const weak=/错题|错的|做错|答错|蒙对|不确定|猜对|没掌握|不熟/.test(t);
   const size=amount(t.match(new RegExp('('+quantity+')(?:道|个|题|questions?)'))?.[1]);
   const cards=/(?:flashcards?|闪卡|记忆卡|复习卡|制卡|抽认卡|卡片)/;
-  if(cards.test(t)&&!/(?:转|做|变|改)成(?:一套)?(?:测验|quiz|练习题|选择题)/.test(t)){
+  const create=/(?:生成|制作|制卡|创建|整理[成为]|给我|帮我做|做成|(?:来|做|出)(?:个|点|几|[一二两三四五六七八九十\d]|quiz|flashcard|闪卡|测验)|转成|变成|换成|转换为|换一|新增|练习|create|give|make|generate|prepare|askme|quizme|testme)/;
+  const cardRequest=new RegExp('(?:^|'+quantity+'(?:张|个)?)'+cards.source+'[.!。]*$');
+  if(cards.test(t)&&(create.test(t)||cardRequest.test(t))&&!/(?:转|做|变|改)成(?:一套)?(?:测验|quiz|练习题|选择题)/.test(t)){
     const n=t.match(new RegExp('('+quantity+')(?:张|个)?(?:新的)?'+cards.source))?.[1];
     return {task:'flashcard',count:amount(n)||amount(t.match(new RegExp('('+quantity+')张(?!表|图)'))?.[1])||6,weak};
   }
   const exam=/模拟考|考试模式|模拟卷|整卷|mockexam|mocktest/.test(t);
-  const explicit=new RegExp('(?:出|来|生成|给我|做|练)(?:一套|几|'+quantity+')(?:道|个|题|[单双多]|应用|案例|判断)|出题|考考我');
   const explain=/为什么|错在哪|再解释|怎么解|(?:这|那|上|刚才)(?:一)?道题|(?:这|那)题[我哪]|(?:讲解|分析|解释|如何|怎么|什么是|给我讲).{0,12}(?:题|quiz|测验)|(?:题|测验|quiz).{0,6}(?:怎么|是什么|为什么)/;
   if(!explicit.test(t)&&explain.test(t))return;
   const request=/出|来|给我|做|生成|准备|考考|考我|练|一套|模拟|quiz|测验/;
@@ -68,7 +78,9 @@ export function studyIntent(raw:string):StudySpec|undefined{
     if(n+kinds.length>maxItems)return {task:'quiz',count:n+kinds.length};
     kinds.push(...Array<Kind>(n).fill(kindMap[m[2]]));
   }
-  if(!kinds.length&&(exam||/quiz|测验|考考我|考我|练一练|出题|出几道|再练|随堂练习|multiplechoice|questions?/.test(t)||
+  const named=/quiz|测验|multiplechoice|questions?/.test(t)&&
+    (create.test(t)||!!size||/^(?:来一套|一套)?(?:quiz|测验|multiplechoice)[.!。]*$/.test(t));
+  if(!kinds.length&&(exam||named||/考考我|考我|练一练|出题|出几道|再练|随堂练习|testme/.test(t)||
     /(?:出|来|做|给我|生成|练)(?:一套|几|\d+|[一二两三四五六七八九十]+)?(?:道|个)?(?:类似|同类|新|练习|综合|模拟|测试)?题/.test(t))){
     const n=size||(/一套|测验|quiz|questions|模拟/.test(t)?5:1);
     if(n>maxItems)return {task:'quiz',count:n};

@@ -1,4 +1,5 @@
 import type {Block,Room} from './lesson';
+import {pinnedPractice} from './notebook';
 import {lectureLabel} from './citations';
 import {mastery} from './studyTools';
 
@@ -210,7 +211,7 @@ export function atlasCommand(room:Room,command:string,ids?:string[]):Room{
         {spots:{...s.spots,map}});
     }
     case 'delete':{
-      const remove=chosen.filter(k=>!r.board.find(b=>b.id===k)?.locked);
+      const remove=chosen.filter(k=>!r.board.find(b=>b.id===k)?.locked&&!pinnedPractice(r,k));
       const clean=<T,>(record:Record<string,T>)=>Object.fromEntries(Object.entries(record).filter(([k])=>!remove.includes(k)));
       return atlasPatch({...r,board:r.board.filter(b=>!remove.includes(b.id)),focus:remove.includes(r.focus??'')?undefined:r.focus},{
         selected:omit(s.selected,remove),hidden:omit(s.hidden,remove),folded:omit(s.folded,remove),masked:omit(s.masked,remove),

@@ -1,0 +1,93 @@
+.cr-root .nb-pin,.cr-root .nb-inline button,.cr-root .nb-pagebar button,.cr-root .nb-practice button,.cr-root .nb-pick button{
+  font-size:13px;color:var(--green);padding:6px 8px;gap:5px;
+}
+.cr-line.teacher .nb-pin{font-size:12px;margin-top:6px;color:#517360;background:transparent;border:0}
+.cr-line.teacher .nb-pin:hover,.cr-root .nb-pagebar .nb-mask[aria-pressed=true]{background:#e8f0e6}
+.cr-root .nb-only{color:var(--green);background:#eef4eb;font-size:13px;white-space:nowrap}
+.cr-root .nb-only[aria-pressed=true]{background:var(--green);color:var(--paper)}
+.cr-root .nb-views{margin-right:auto;max-width:100%;display:flex;align-items:center;color:var(--green);gap:4px}
+.nb-views select,.nb-pagebar select{
+  background:transparent;color:var(--green);font-size:13px;font-weight:600;max-width:100%;min-width:0;
+  padding:6px 2px;cursor:pointer;text-overflow:ellipsis;
+}
+.cr-root .nb-toolbar{gap:5px;padding:7px 10px;min-height:46px}
+.cr-root .nb-toolbar .nb-recall{color:var(--green);background:#e9f1e7}
+.nb-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;container-type:inline-size;overflow-wrap:anywhere;padding-bottom:10vh;
+  background:radial-gradient(#d5dacd .8px,transparent 1px) 0 0/17px 17px,#f3f4ec}
+.nb-pagebar,.nb-inline,.nb-kicker,.nb-grid aside label span,.nb-practice>div{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.nb-pagebar{padding:6px 12px;position:sticky;top:0;z-index:3;background:#fafbf6;border-bottom:1px solid var(--line)}
+.nb-pagebar select{flex:1;max-width:360px;min-width:65px}
+.nb-mask{margin-left:auto}
+.nb-paper{
+  margin:clamp(10px,3cqi,34px) auto;max-width:1160px;width:calc(100% - clamp(18px,5.5cqi,68px));background:var(--paper);
+  border:1px solid #dde2d7;border-radius:13px;padding:clamp(16px,4cqi,42px);box-shadow:0 8px 28px #34543507;
+  font-size:clamp(15px,1.55cqi,17px);line-height:1.85;
+}
+.nb-kicker{font-size:12px;letter-spacing:.06em;gap:7px;color:var(--muted);margin-bottom:11px}
+.nb-kicker span{margin-left:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:58%;letter-spacing:normal}
+.nb-paper h2{margin:0 0 22px;padding-bottom:17px;border-bottom:1px solid var(--line);font:600 clamp(21px,3cqi,29px)/1.5 Georgia,"Songti SC",serif}
+.cr-root .nb-paper h2 button{padding:0;font:inherit;gap:10px;text-align:left;max-width:100%;display:inline;overflow-wrap:anywhere}
+.nb-paper h2 svg{display:inline;margin-left:8px;color:var(--muted);vertical-align:middle}
+.nb-paper input.nb-rename{margin-bottom:18px}
+.nb-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.nb-grid>*{min-width:0}
+.nb-entry+.nb-entry{margin-top:22px;border-top:1px solid var(--line);padding-top:20px}
+.nb-entry h3,.nb-retell h3{font-size:1.09em;margin:7px 0 12px;font-weight:650;line-height:1.6}
+.nb-entry .cr-card{padding:0;border:none;box-shadow:none;max-width:none;margin-bottom:0;border-radius:0;animation:none}
+.nb-entry .cr-source{margin:3px 0}
+.nb-entrybar span,.nb-grid aside label span,.nb-replay b{font-size:13px;color:#96622d;font-weight:550}
+.nb-entrybar>span{margin-right:auto}
+.nb-entry .nb-entrybar button{padding:4px;color:var(--muted);font-size:12px}
+.nb-entry .nb-inline:not(.nb-entrybar){margin:9px 0 3px;gap:7px}
+.nb-entry .nb-inline:not(.nb-entrybar) button{font-size:12px;background:#f3f5ed}
+.nb-add{margin-top:18px}
+.nb-add button{border:1px solid var(--line)}
+.nb-grid .nb-empty{color:var(--muted);line-height:1.8;margin:0}
+.nb-grid aside{background:#fbf7e9;border:1px solid #eee5cb;border-radius:10px;align-self:start;padding:14px}
+.nb-grid aside label{display:block}
+.nb-grid aside label span{gap:7px}
+.cr-root .nb-grid aside textarea{margin-top:8px;border:0;background:transparent;padding:0;line-height:1.8}
+.cr-root .nb-paper textarea{resize:vertical;display:block;font-size:15px}
+.nb-replay{margin-top:12px;padding-top:12px;border-top:1px solid #e8dec4}
+.nb-replay p{white-space:pre-wrap;margin:5px 0 0;font-size:14px}
+.nb-retell textarea,.nb-edit textarea{margin:8px 0 12px}
+.nb-paper .nb-practice{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+.nb-practice>div{margin-top:7px;flex-wrap:nowrap;background:#edf3e9;border-radius:9px;padding:4px}
+.nb-practice button:first-child,.nb-pick button{justify-content:flex-start;flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
+.nb-pick{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px;margin-top:8px}
+.cr-root .nb-pick button{display:flex;width:100%;justify-content:flex-start}
+.nb-prose{overflow-x:auto;max-width:100%;text-align:left}
+.nb-prose table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.94em;line-height:1.65}
+.nb-prose th,.nb-prose td{border:1px solid #dbe4db;padding:9px 12px;min-width:80px}
+.nb-prose th{background:#e7efe6;color:var(--green);text-align:left}
+.nb-prose blockquote{border-left:3px solid #bdcbb8;background:#f3f6ef;margin:12px 0;padding:8px 16px}
+.nb-prose :is(ul,ol){margin:8px 0}
+.nb-prose :is(h1,h2,h3,h4){margin:12px 0 6px;padding:0;font:600 1.05em/1.65 system-ui,sans-serif;border:0}
+.nb-prose a{text-decoration:underline;color:var(--green)}
+.nb-prose img{display:none}
+@container (min-width:790px){
+  .nb-grid{grid-template-columns:minmax(0,1fr) minmax(205px,25%);gap:30px}
+  .nb-grid aside{position:sticky;top:65px}
+}
+@container (max-width:370px){
+  .nb-pagebar{padding:5px 6px;gap:0}
+  .cr-root .nb-pagebar button{padding:6px 4px}
+  .cr-root .nb-toolbar{padding:5px;gap:2px}
+  .nb-views>svg,.nb-toolbar .nb-recall svg{display:none}
+}
+@media(max-width:1220px){
+  .cr-root .cr-layouts button svg,.cr-root .cr-top b svg,.cr-root .cr-top .cr-study-link svg{display:none}
+  .cr-root .cr-layouts button{padding-inline:6px}
+  .cr-root .cr-top b{margin:0 5px}
+}
+@media(max-width:1030px){
+  .cr-root .cr-top{padding-inline:6px}
+  .cr-root .cr-top b{display:none}
+  .cr-top .nb-only svg{display:none}
+}
+@media(max-width:440px){
+  .cr-root .cr-top button{padding-inline:5px;font-size:12px}
+  .cr-root .cr-top .cr-study-link{font-size:12px}
+  .cr-root .cr-top{flex-wrap:wrap}
+  .cr-root .cr-top button:last-child svg{display:none}
+}
