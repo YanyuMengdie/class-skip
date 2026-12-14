@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { studyInstruction } from './classroomStudy.js';
+import { animationInstruction } from './classroomAnimation.js';
 import { ExamAstraError, GEMINI_MODEL } from './examAstra.js';
 
 // This response type is opt-in. Existing JSON clients and provider routes stay buffered.
@@ -165,16 +166,26 @@ export async function streamLesson(key: string, input: unknown, signal: AbortSig
       throw new ExamAstraError('invalid_request',400,'Invalid selected image.');
     parts.push({inlineData:{mimeType:'image/jpeg',data}});
   }
-  const upstream = await request('https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':streamGenerateContent?alt=sse', {
-    method:'POST', redirect:'error', signal:AbortSignal.any([signal, AbortSignal.timeout(150000)]),
+  const deadline=AbortSignal.any([signal, AbortSignal.timeout(150000)]);
+  const send = (schemaInPrompt=false) => request('https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODEL+':streamGenerateContent?alt=sse', {
+    method:'POST', redirect:'error', signal:deadline,
     headers: { 'x-goog-api-key':key.trim(), 'Content-Type':'application/json' },
     body: JSON.stringify({
-      systemInstruction: {parts:[{text:instruction.text}]},
+      systemInstruction: {parts:[{text:schemaInPrompt
+        ? instruction.text+'\nReturn JSON matching this schema exactly: '+JSON.stringify(instruction.schema)
+        : instruction.text}]},
       contents:[{role:'user',parts}],
-      generationConfig: {maxOutputTokens:study?16384:8192, responseMimeType:'application/json', responseJsonSchema:instruction.schema,
+      generationConfig: {maxOutputTokens:study?16384:8192, responseMimeType:'application/json', responseJsonSchema:schemaInPrompt?undefined:instruction.schema,
         thinkingConfig:{thinkingLevel:'LOW',includeThoughts:false}}
     })
   });
+  let upstream=await send();
+  // Some model versions reject a nested scene schema before generating any
+  // content. Keep JSON mode and the same client-side validation in that case.
+  if(study===animationInstruction&&upstream.status===400&&!deadline.aborted){
+    await upstream.body?.cancel().catch(()=>{});
+    upstream=await send(true);
+  }
   if (!upstream.ok || !upstream.body) throw new ExamAstraError('unavailable',upstream.status===429 ? 429 : 502,'Classroom unavailable.');
   return new LessonStream(upstream.body);
 }

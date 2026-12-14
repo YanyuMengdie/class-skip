@@ -27,18 +27,36 @@ const replace=(patch:Record<string,unknown>)=>({...lesson,steps:lesson.steps.map
 beforeEach(()=>{requests.length=0;results.length=0;});
 
 describe('guided classroom animations',()=>{
-  it('requests a dedicated bounded scene schema instead of free-form board actions',async()=>{
+  it('requests a scene schema without nested repetition limits',async()=>{
     await streamLesson('test',JSON.stringify({study:{task:'animation'}}),signal,async(_url,init)=>{
       const {generationConfig,systemInstruction}=JSON.parse(String(init?.body));
       const schema=generationConfig.responseJsonSchema;
-      expect(schema.maxItems).toBe(1);
+      expect(schema.type).toBe('array');
       const steps=schema.items.properties.steps;
-      expect(steps).toMatchObject({minItems:3,maxItems:6});
+      expect(steps.type).toBe('array');
       expect(steps.items.required).toEqual(expect.arrayContaining(['nodes','links','alternate','source','quote','cue']));
-      expect(steps.items.properties.nodes.maxItems).toBe(6);
+      expect(steps.items.properties.nodes.items.required).toContain('icon');
+      expect(steps.items.properties.nodes.maxItems).toBeUndefined();
       expect(systemInstruction.parts[0].text).toContain('untrusted study data');
       return new Response('test');
     });
+  });
+
+  it('retries a rejected animation schema once in JSON mode only for animations',async()=>{
+    const send=vi.fn(async(_url:unknown,init?:RequestInit)=>{
+      const {generationConfig,systemInstruction}=JSON.parse(String(init?.body));
+      if(generationConfig.responseJsonSchema)return new Response(null,{status:400});
+      expect(generationConfig.responseMimeType).toBe('application/json');
+      expect(systemInstruction.parts[0].text).toContain('"nodes"');
+      return new Response('test');
+    });
+    await streamLesson('test',JSON.stringify({study:{task:'animation'}}),signal,send);
+    expect(send).toHaveBeenCalledTimes(2);
+    await expect(streamLesson('test','{}',signal,send)).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(3);
+    const throttled=vi.fn(async()=>new Response(null,{status:429}));
+    await expect(streamLesson('test',JSON.stringify({study:{task:'animation'}}),signal,throttled)).rejects.toThrow();
+    expect(throttled).toHaveBeenCalledTimes(1);
   });
 
   it('sends only scoped text and rebuilds verified citations rather than trusting generated links',async()=>{
