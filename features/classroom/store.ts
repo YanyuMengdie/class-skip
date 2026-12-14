@@ -1,4 +1,19 @@
-import type { Book, Room } from './lesson';
+import { emptyRoom, uid, type Book, type Room } from './lesson';
+
+export type ReaderSource=Book & {hash:string; page:number; sessionId?:string};
+
+// Reopen a dedicated single-PDF conversation. Never change the selection in
+// an unrelated class, even if that class contains a file of the same name.
+export async function readerRoom(rooms:Room[],source:ReaderSource,store:ReturnType<typeof classroomStore>){
+  const old=rooms.find(r=>r.readerHash===source.hash&&r.docs.length===1);
+  const room=old??emptyRoom();
+  const id=old?.docs[0].id??uid();
+  if(!old||!await store.read(id))await store.add(id,{file:source.file,pages:source.pages});
+  const doc={id,name:source.file.name,count:source.pages.length,enabled:true,sessionId:source.sessionId};
+  const page=Math.max(1,Math.min(doc.count,source.page));
+  return {...room,readerHash:source.hash,docs:[doc],name:room.name||doc.name.replace(/\.pdf$/i,''),
+    desk:{...room.desk,primary:id,layout:'read' as const,positions:{[id]:{page,zoom:1}}}};
+}
 
 let db:Promise<IDBDatabase>|undefined;
 function open() {

@@ -15,6 +15,8 @@ beforeEach(()=>api.mockReset());
 describe('hand-picked board entries',()=>{
   it.each([
     '这道题怎么做？','讲讲这个概念','别出题，举个例子','不想每次都来一个 quiz',
+    '我之前做过的 Quiz 表现怎么样？','我做过几道题？','你来带我复习，先规划主线，再讲第一小步。',
+    '我复习得怎么样了？按讲义说说哪些聊过、有哪些练习记录、哪些还没涉及。',
     '请解释之前的 Flashcard','刚才那个 Quiz 第 3 题哪里错了？','这个研究是如何分组的？',
     'I have a question','What is the answer to question 3?', 'Please explain this quiz',
     'No quizzes, just explain','这张闪卡我不明白','给我分析这个研究','Quiz 第 3 题我没懂',
@@ -50,6 +52,13 @@ async function shape(ctx:Record<string,unknown>){
   return options;
 }
 describe('classroom response policy',()=>{
+  it('only allows a plan during an explicit planning or teaching turn',async()=>{
+    for(const direction of ['answer','stop','report','plan','guide','resume']){
+      const policy=await shape({intent:'chat',tutor:{direction}});
+      expect(policy.items.properties.kind.enum).toEqual(['answer','stop','report'].includes(direction)?['say']:['say','plan']);
+      expect(policy.items.properties).toHaveProperty('topic');
+    }
+  });
   it.each(['ink','page','canvas','auto','atlas'])('restricts actions server-side in %s',async layout=>{
     const chat=await shape({intent:'chat',layout});
     expect(chat.items.properties.kind.enum).toEqual(['say','plan']);
@@ -79,6 +88,12 @@ async function collect(intent:TurnIntent){
   return result;
 }
 describe('stream defenses and manual summarization',()=>{
+  it('keeps an interruption from overwriting the teaching plan even with an old backend',async()=>{
+    api.mockResolvedValueOnce(complete([{kind:'plan',rows:[['unexpected']]},...actions]));
+    const beats=[];
+    for await(const a of teach(emptyRoom(),'为什么？',{},'zh',signal,{},'chat',{direction:'answer'}))beats.push(a.kind);
+    expect(beats).toEqual(['say']);
+  });
   it('rejects unrequested actions from a mixed or outdated model response',async()=>{
     expect((await collect('chat')).map(a=>a.kind)).toEqual(['say']);
     expect((await collect('board')).map(a=>a.kind)).toEqual(['say','note','focus']);

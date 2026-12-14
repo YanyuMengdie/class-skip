@@ -139,7 +139,8 @@ interface DashboardScreenProps {
   onLibraryFileRenamed?: (fileId: string, name: string) => void;
   onUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onOpenCurrentStudy: () => void;
-  onOpenExamWorkspace: () => void;
+  classroomBack?: () => void;
+  reviewSource?: import('@/features/classroom/store').ReaderSource;
   profileNotebook: LearnerProfileNotebook;
   onProfileNotebookChange: (profile: LearnerProfileNotebook) => void;
   language: AppLanguage;
@@ -334,7 +335,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onLibraryFileRenamed,
   onUpload,
   onOpenCurrentStudy,
-  onOpenExamWorkspace,
+  classroomBack,
+  reviewSource,
   profileNotebook,
   onProfileNotebookChange,
   language,
@@ -2934,8 +2936,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     </div>
   );
 
-  if (classroom) return <React.Suspense fallback={<div className="p-8">{text('正在打开复习教室…','Opening classroom…')}</div>}>
-    <Classroom key={user?.uid || 'local'} owner={user?.uid || 'local'} language={language} files={activeFiles} back={() => setClassroom(false)} />
+  if (classroom || classroomBack) return <React.Suspense fallback={<div className="p-8">{text('正在打开复习教室…','Opening classroom…')}</div>}>
+    <Classroom key={user?.uid || 'local'} owner={user?.uid || 'local'} language={language} files={activeFiles} source={reviewSource} back={classroomBack ?? (() => setClassroom(false))} />
   </React.Suspense>;
 
   const renderActiveTab = () => {
@@ -3004,16 +3006,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </button>
           ))}
 
-          <div className="pt-2 mt-2 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={onOpenExamWorkspace}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-black bg-slate-900 text-white shadow-sm hover:bg-slate-800 transition-colors"
-            >
-              <GraduationCap className="w-4 h-4" />
-              <span>{text('复习工作台', 'Review workspace')}</span>
-            </button>
-          </div>
         </nav>
 
         <div className="mt-auto p-4 border-t border-slate-200">
@@ -3140,14 +3132,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 {item.label}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={onOpenExamWorkspace}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold bg-slate-900 text-white"
-            >
-              <GraduationCap className="w-4 h-4" />
-              {text('复习', 'Review')}
-            </button>
           </div>
         </div>
 

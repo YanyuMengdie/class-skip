@@ -99,8 +99,7 @@ interface HeaderProps {
   // 独立复习入口（选 1 个或多个 PDF 进行复习）
   onOpenReview?: () => void;
 
-  /** P0：备考工作台（全屏一级工作区）；考试中心请从备考工作台内「考试中心」进入 */
-  onOpenExamWorkspace?: () => void;
+  onReviewLecture?: () => void;
 
 
   // 番茄钟（与「我学完一段」打通）
@@ -183,7 +182,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenClassroomPanel,
   isTranscriptionSupported,
   onOpenReview,
-  onOpenExamWorkspace,
+  onReviewLecture,
   pomodoroSegmentSeconds = 25 * 60,
   pomodoroBreakSeconds = 5 * 60,
   onPomodoroSegmentChange,
@@ -351,11 +350,11 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{localizeUiText("学习工具")}</span>
             </button>
           )}
-          {onOpenExamWorkspace && (
+          {onReviewLecture && (
             <button
-              onClick={onOpenExamWorkspace}
+              onClick={onReviewLecture}
               className="editorial-toolbar-control reading-toolbar-tool is-secondary flex items-center space-x-1.5 px-3 py-1.5 text-xs font-bold"
-              title={localizeUiText("直接复习当前讲义，也可以在工作台切换到考试复习")}
+              title={localizeUiText("复习教室")}
               aria-label={localizeUiText("复习本讲")}
             >
               <LayoutDashboard className="w-3.5 h-3.5" />

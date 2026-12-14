@@ -1,13 +1,15 @@
 import { authenticatedApiFetch } from '@/services/authenticatedApi';
 import type {ReadingContext} from './lectureDesk';
 import type {TurnIntent} from './turnIntent';
+import type {reviewContext} from './tutoring';
 import { actionDecoder, parseAction, prompt, type Action, type Page, type Room } from './lesson';
 
-export async function* teach(r:Room, request:string, pages:Record<string,Page>, language:string, signal:AbortSignal,context?:ReadingContext,intent?:TurnIntent) {
+export async function* teach(r:Room, request:string, pages:Record<string,Page>, language:string, signal:AbortSignal,context?:ReadingContext,intent?:TurnIntent,tutor?:ReturnType<typeof reviewContext>) {
   let count=0;
-  for await(const item of generate(prompt(r,request.slice(0,5000),pages,language,context,intent),signal)){
+  for await(const item of generate(prompt(r,request.slice(0,5000),pages,language,context,intent,tutor),signal)){
     const action=parseAction(item,pages);
     if(!action)continue;
+    if(action.kind==='plan'&&tutor&&!['guide','resume','plan'].includes(tutor.direction))continue;
     // Enforce the chosen turn even if a model or older backend emits extra
     // actions. In particular, a focus action also changes the visible board.
     if(intent==='quiz'||context?.lectureNote?.action==='quiz'){

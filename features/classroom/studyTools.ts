@@ -29,6 +29,9 @@ export function studyIntent(raw:string):StudySpec|undefined{
   // actual request verbatim for generation and source filtering elsewhere.
   const normalized=raw.normalize('NFKC').toLowerCase();
   const t=normalized.replace(/(?:lecture|lec|l|p)\s*\d+/g,'#').replace(/\s+/g,'');
+  // A request to inspect past practice must never generate a fresh set.
+  if(/(?:quiz|闪卡|练习|答题|做题|做过的题).{0,10}(?:怎么样|情况|记录|表现)|(?:做过|答过|答对)(?:几|多少)道题/.test(t)&&
+    !/(?:生成|制作|再出|再来|做成|考考我)/.test(t))return;
   // An explanation or re-test action can append an entire previous question.
   // A word like 分组 in that quoted passage is not a whiteboard instruction.
   if(/^请?(?:用白话|用手写白板)?(?:解释|讲解|分析)(?:这|那|刚才)/.test(t))return;

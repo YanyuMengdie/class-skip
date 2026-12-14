@@ -458,6 +458,7 @@ const App: React.FC = () => {
     return () => window.removeEventListener('popstate', sync);
   }, []);
   const [shellMode, setShellMode] = useState<'dashboard' | 'study'>('dashboard');
+  const [classroomEntry, setClassroomEntry] = useState<'reader'>();
   const [quickStudyBusy, setQuickStudyBusy] = useState(false);
   const [quickStudyNotice, setQuickStudyNotice] = useState('');
   const [quickStudyId, setQuickStudyId] = useState<string | null>(null);
@@ -1486,6 +1487,7 @@ const App: React.FC = () => {
     setCurrentSessionId(null); setTutorSessions([]); setActiveTutorIndex(0); setStudyCloudSessions([]);
     setQuickStudyId(null); setQuickStudyNotice(''); setQuickStudyAutoStart(null); setQuickStudyRecordPending(null); lastQuickStudyId.current = null;
     setReviewPageOpen(false); setAppMode('study'); setStorageError(''); setStorageConflict(false);
+    setClassroomEntry(undefined);
     setFileName(null); setFileHash(null); setPdfDataUrl(null); setSlides([]); setFullPdfText('');
     setShellMode('dashboard');
   }, [user.uid]);
@@ -4007,13 +4009,10 @@ const App: React.FC = () => {
       onOpenClassroomPanel={() => setIsClassroomPanelVisible(true)}
       isTranscriptionSupported={transcriptionSupported}
       onOpenReview={() => setReviewPageOpen(true)}
-      onOpenExamWorkspace={() => {
-        if (!user) {
-          setLoginModalOpen(true);
-          return;
-        }
-        if (currentLectureReviewMaterial) startLectureReview(currentLectureReviewMaterial);
-        else { setReviewWorkspaceMode('home'); setReviewEntryPickLecture(true); setAppMode('examWorkspace'); }
+      onReviewLecture={openedPdfFile.current?.type !== 'application/pdf' ? undefined : () => {
+        void saveCurrentStudyProgress().catch(error => console.warn('Auto-save failed:', error));
+        setClassroomEntry('reader');
+        setShellMode('dashboard');
       }}
       pomodoroSegmentSeconds={pomodoroSegmentSeconds}
       pomodoroBreakSeconds={pomodoroBreakSeconds}
@@ -4701,15 +4700,13 @@ const App: React.FC = () => {
           quickStudyNotice={quickStudyNotice}
           onUpload={handleFileUpload}
           onOpenCurrentStudy={() => setShellMode('study')}
-          onOpenExamWorkspace={() => {
-            if (!user) {
-              setLoginModalOpen(true);
-              return;
-            }
-            setReviewWorkspaceMode('home');
-            setReviewEntryPickLecture(false);
-            setAppMode('examWorkspace');
-          }}
+          classroomBack={classroomEntry ? () => {
+            setClassroomEntry(undefined);
+            setShellMode('study');
+          } : undefined}
+          reviewSource={classroomEntry === 'reader' && fileHash && openedPdfFile.current
+            ? {hash:fileHash, file:openedPdfFile.current, pages:pdfPageTexts, page:currentIndex+1, sessionId:currentSessionId ?? undefined}
+            : undefined}
           profileNotebook={profileNotebook}
           onProfileNotebookChange={commitProfileNotebook}
           language={appLanguage}

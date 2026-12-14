@@ -2,7 +2,7 @@ import {excerpts, type Material, type Page} from './lesson';
 import {recallMatches, type RecallMap} from './recallModel';
 
 type Branch = RecallMap['branches'][number];
-export type RecallAnswer = {value:string; checked:boolean; hint:number};
+export type RecallAnswer = {value:string; checked:boolean; hint:number; assisted?:boolean; matched?:boolean; at?:number};
 export type RecallSet = {
   label:string;
   maps:RecallMap[];

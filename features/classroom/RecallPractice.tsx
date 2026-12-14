@@ -175,14 +175,18 @@ function RecallGraph({map,answers,save}:GraphProps) {
 
   function patch(index:number, value:Partial<RecallAnswer>){
     setEmpty(false);
-    save(answers.map((a,i)=>i===index?{...a,...value}:a));
+    save(answers.map((a,i)=>i===index?{...a,...value,assisted:a.assisted||!!value.hint}:a));
   }
   function check(){
     if(done){save(blankAnswers(map));inputs.current[0].focus();return;}
     if(!answers.some(a=>a.value.trim())){
       inputs.current[focus].focus();setEmpty(true);return;
     }
-    save(answers.map(a=>a.value.trim()?{...a,checked:true,hint:0}:a));
+    save(answers.map((a,i)=>{
+      if(!a.value.trim()||a.checked)return a;
+      const checked={...a,checked:true,hint:0,assisted:a.assisted||!!a.hint,at:Date.now()};
+      return {...checked,matched:solved(branches[i],checked)};
+    }));
   }
   return <>
     <div ref={graph} className={'cr-rc-graph'+(branches.length===3?' cr-rc-triple':'')}>

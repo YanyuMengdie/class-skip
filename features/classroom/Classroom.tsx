@@ -3,9 +3,10 @@ import {ArrowLeft, ArrowUp, BookOpen, Check, ChevronRight, FileText, FolderOpen,
 import type {CloudSession} from '@/types';
 import {fetchFileFromUrl, loadPdfDocumentFromFile} from '@/lib/pdf/pdfUtils';
 import {turnIntent} from './turnIntent';
+import {direct,offerRecall,reviewContext,teachingScope} from './tutoring';
 import {activePage,collectTurns,editPage,fromBoard,notebookOf,pinItem,recallText,type Notebook,type PageItem} from './notebook';
 import {applyAction, emptyRoom, excerpts, uid, type Block, type Cite, type Room} from './lesson';
-import {classroomStore} from './store';
+import {classroomStore,readerRoom,type ReaderSource} from './store';
 import {demo, teach} from './transport';
 import {Card} from './Board';
 import {FindLecture,SourceLink} from './Sources';
@@ -34,7 +35,7 @@ import type {AnimationRoute} from './animation/types';
 
 const AnimationStudio=React.lazy(()=>import('./animation/AnimationStudio'));
 
-type Props={owner:string;files:CloudSession[];language:string;back:()=>void};
+type Props={owner:string;files:CloudSession[];language:string;back:()=>void;source?:ReaderSource};
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const narrow=()=>window.innerWidth<880;
 
@@ -69,7 +70,7 @@ function Illustration(){
   </svg>;
 }
 
-export default function Classroom({owner,files,language,back}:Props){
+export default function Classroom({owner,files,language,back,source}:Props){
   const t=(cn:string,en:string)=>language==='en'?en:cn;
   const store=useMemo(()=>classroomStore(owner),[owner]);
   const [rooms,setRooms]=useState<Room[]>([]);
@@ -194,10 +195,11 @@ export default function Classroom({owner,files,language,back}:Props){
   },[]);
   useEffect(()=>{
     alive.current=true;let valid=true;
-    void store.list().then(list=>{
+    void store.list().then(async list=>{
       if(!valid)return;
       setRooms(list);
-      if(list.length)switchRoom(list[0]);
+      const initial=source?await readerRoom(list,source,store):list[0];
+      if(valid&&initial)switchRoom(initial);
     }).catch(()=>{if(valid)setStorageError(true);}).finally(()=>{if(valid)setReady(true);});
     return ()=>{valid=false;alive.current=false;running.current?.abort();};
   },[store]);
@@ -379,7 +381,8 @@ export default function Classroom({owner,files,language,back}:Props){
     const intent=turnIntent(request,'auto',chosen?.action);
     const ink=intent==='board'&&(chosen?.action==='ink'||/手写|边讲边画|handwriting/i.test(request));
     const wantsBoard=example||!!work||intent!=='chat';
-    const next:Room={...start,preferred:'auto',view:'page',name:start.name||request.slice(0,30),
+    const turn=direct(start,request);
+    const next:Room={...start,guidance:turn.guidance,preferred:'auto',view:'page',name:start.name||request.slice(0,30),
       draft:'',messages:[...start.messages,...(interrupted?[{role:'system' as const,text:'已打断上一段，保留完成的板书。'}]:[]),
         {role:'user',text:request,cite:region?{doc:region.doc,name:region.name,page:region.page,quote:region.text.slice(0,120)}:
           handout?{doc:handout.doc,name:handout.name,page:handout.page,quote:'',
@@ -387,14 +390,24 @@ export default function Classroom({owner,files,language,back}:Props){
     if(wantsBoard&&!board)setMax(undefined);
     setRoom(wantsBoard?withPane(next,'board'):next);
     try{
-      const books=await Promise.all(start.docs.filter(d=>d.enabled).map(async doc=>{
+      const lesson=intent==='chat'&&!work&&!region&&!chosen?teachingScope(start,turn):start;
+      const books=await Promise.all(lesson.docs.filter(d=>d.enabled).map(async doc=>{
         const book=await store.read(doc.id);
         if(!book) throw Error('找不到 '+doc.name+'，请重新添加。');
         return {doc,pages:book.pages};
       }));
-      const pages=excerpts(books,[start.plan[start.step],start.board.find(b=>b.id===start.focus)?.title,request].join(' '));
       if(ctl.signal.aborted)return;
-      const context=includeVisible(start,books,pages,compact||visible('reader'),region,chosen);
+      const tutor=example||work?undefined:reviewContext(start,books,turn);
+      if(tutor?.requestedLectureUnavailable)throw Error('这节课的范围里没有可用的讲义，请核对讲次与勾选的资料。');
+      const revisit=tutor?.revisit;
+      if(revisit&&intent==='chat'&&!region&&!chosen&&!interrupted&&
+        /^(?:继续教学主线，接着上次停下的地方，讲下一步。|继续(?:主线|安排|带我复习)?|下一步|continue|next)[。！.!]?$/i.test(request)){
+        const at=Date.now();
+        setRoom(r=>r.id===start.id?offerRecall(r,revisit,at,language):r);
+        return;
+      }
+      const pages=excerpts(books,[turn.guidance?.active?start.plan[start.step]:'',start.board.find(b=>b.id===start.focus)?.title,request].join(' '));
+      const context=includeVisible(lesson,books,pages,compact||visible('reader'),region,chosen);
       if(books.length&&!Object.keys(pages).length&&!context.regionImage&&!context.lectureNote&&!work?.ids&&work?.task!=='organize'&&work?.task!=='merge')throw Error('这些讲义没有文字层，请在原文里框选或选择整页提问。');
       if(work){
         const apply=await runStudy(start,request,work,pages,language,context,ctl.signal,s=>{if(!ctl.signal.aborted)setProgress(s);});
@@ -407,7 +420,8 @@ export default function Classroom({owner,files,language,back}:Props){
       }
       const first=Object.values(pages).find(p=>p.text.length>=40);
       if(first&&chosen?.action!=='quiz')setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
-      const seq=example?demo:teach({...start,preferred:ink?'ink':'auto'},request,pages,language,ctl.signal,context,intent);
+      const seq=example?demo:teach({...lesson,preferred:ink?'ink':'auto'},request,pages,language,ctl.signal,context,intent,
+        tutor?{...tutor,revisit:undefined}:undefined);
       let last=0,openedPreview=false;
       let sheetId=start.board.find(b=>b.id===start.focus&&b.kind==='ink'&&!b.locked)?.id;
       for await(const action of seq){
@@ -429,8 +443,9 @@ export default function Classroom({owner,files,language,back}:Props){
           sheetId=target&&(existing||target===sheetId)?target:id;
           beat={...action,target:sheetId};
         }
+        const at=Date.now();
         setRoom(prev=>{
-          const next=migrate(applyAction(prev,beat,id));
+          const next=migrate(applyAction(prev,beat,id,at,turn.direction==='report'));
           return followSource(next,beat.cite);
         });
         if(action.kind!=='plan'&&action.kind!=='say'){
@@ -475,7 +490,7 @@ export default function Classroom({owner,files,language,back}:Props){
       onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}}
       onDrop={e=>{e.preventDefault();void add([...e.dataTransfer.files]);}}>
     <header className="cr-top">
-      <button onClick={back} aria-label="返回 Dashboard"><ArrowLeft size={18}/></button>
+      <button onClick={back} aria-label={source?'返回阅读':'返回'}><ArrowLeft size={18}/></button>
       <button onClick={()=>setPanel(!panel)} aria-label="课堂和资料" aria-pressed={panel}><PanelLeft size={18}/></button>
       <b><Presentation size={19}/>{t('复习教室','Classroom')}</b><span className="cr-title">{title}</span>
       {!compact&&<LayoutPicker mode={mode} hasDocs={!!room.docs.length} choose={choose} single={!!max}/>}
@@ -529,7 +544,7 @@ export default function Classroom({owner,files,language,back}:Props){
             {max==='talk'?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>
           <button aria-label="收起对话" onClick={()=>closePane('talk')}><X size={16}/></button>
         </div>}
-        {!!room.plan.length&&<details className="cr-plan">
+        {!!room.plan.length&&room.guidance?.active&&<details className="cr-plan">
           <summary>教学计划　{room.step+1} / {room.plan.length}　·　{room.plan[room.step]}</summary>
           {room.plan.map((p,i)=><button key={i} onClick={()=>void send('请从教学计划的第 '+(i+1)+' 步开始：'+p)}>
             {i===room.step?<ChevronRight size={15}/>:i+1} {p}</button>)}
@@ -542,7 +557,7 @@ export default function Classroom({owner,files,language,back}:Props){
             <div className="cr-choices">
               {!enabled.length&&<button className="cr-solid" disabled={blocked} onClick={()=>setLibrary(true)}><FolderOpen size={17}/>选择讲义</button>}
               {!!enabled.length&&<>
-                <button disabled={blocked} className="cr-solid" onClick={()=>void send('你来带我复习，先规划主线，再用板书讲第一小步。')}><Sparkles size={16}/>老师带我复习</button>
+                <button disabled={blocked} className="cr-solid" onClick={()=>void send('你来带我复习，先规划主线，再讲第一小步。')}><Sparkles size={16}/>老师带我复习</button>
                 <button disabled={blocked} onClick={()=>void send('跨讲义找出重要概念的联系，帮我画一张关系图。')}><Network size={16}/>串起知识点</button>
                 <button disabled={blocked} onClick={()=>void send('先考我一道应用选择题，等我回答后再讲。')}><Check size={16}/>先考我</button>
               </>}
@@ -571,9 +586,11 @@ export default function Classroom({owner,files,language,back}:Props){
           {error&&<div role="alert" className="cr-alert">{error}
             <button onClick={()=>setError('')}><X size={15}/></button></div>}
           {!!room.messages.length&&!busy&&<div className="cr-next">
-            <button onClick={()=>void send('继续教学主线，接着上次停下的地方，讲下一步。')}><Play size={13}/>继续主线</button>
+            {room.plan.length||room.guidance?.active
+              ? <button onClick={()=>void send('继续教学主线，接着上次停下的地方，讲下一步。')}><Play size={13}/>继续主线</button>
+              : <button onClick={()=>void send('你来带我复习，先规划主线，再讲第一小步。')}><Sparkles size={13}/>老师带我复习</button>}
             <button onClick={()=>void send('用一个简单的例子再讲一遍刚才的重点。')}>换个例子</button>
-            <button onClick={()=>void send('围绕刚才的内容出一道新选择题让我试试。')}>考考我</button>
+            {enabled.length>0&&<button onClick={()=>void send('我复习得怎么样了？按讲义说说哪些聊过、有哪些练习记录、哪些还没涉及。')}>复习到哪了</button>}
             {error&&!selection&&!attachedNote&&<button onClick={()=>void send([...room.messages].reverse().find(m=>m.role==='user')?.text||'继续')}>重试</button>}
           </div>}
           <form className="cr-input" onSubmit={e=>{e.preventDefault();void send(room.draft,false,selection,attachedNote);}}>

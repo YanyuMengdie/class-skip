@@ -5,6 +5,7 @@ import type {AtlasState} from './atlasModel';
 import type {QuizPack} from './quizStudioModel';
 import type {Deck} from './flashDeckModel';
 import type {TurnIntent} from './turnIntent';
+import type {Guidance,reviewContext} from './tutoring';
 export type View = 'page' | 'canvas' | 'ink' | 'atlas';
 export type Material = {id:string; name:string; count:number; enabled:boolean; sessionId?:string};
 export type Book = {pages:string[]; file:File};
@@ -18,8 +19,11 @@ export type Action = {
 };
 export type Block = Action & {id:string; x:number; y:number; answer?:number; locked?:boolean; steps?:InkStep[];
   study?:QuizPack|Deck; originals?:string[]};
-export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; refs?:Reference[]; block?:string; stepId?:string};
+export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; refs?:Reference[]; block?:string; stepId?:string;
+  topic?:string; at?:number; report?:boolean; revisit?:boolean};
 export type Room = {
+  readerHash?:string;
+  guidance?:Guidance;
   notebook?:import('./notebook').Notebook;
   atlas?:AtlasState;
   desk?:Desk;
@@ -116,10 +120,10 @@ export function actionDecoder() {
   };
 }
 
-export function applyAction(r:Room,a:Action,id:string):Room {
+export function applyAction(r:Room,a:Action,id:string,at?:number,report=false):Room {
   if(a.kind==='ink')return appendInk(r,a,id);
   if(a.kind==='plan') return {...r,plan:a.rows.map(row=>row[0]),step:Math.max(0,Math.min(a.rows.length-1,(Number.parseInt(a.text)||1)-1))};
-  if(a.kind==='say') return {...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite,refs:a.refs}]};
+  if(a.kind==='say') return {...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite,refs:a.refs,topic:a.topic,at,report}]};
   const target=r.board.find(b=>b.id===a.target);
   if(a.kind==='focus') return target?{...r,focus:target.id}:r;
   const old=target?.locked||target?.kind==='ink'||target?.study||target?.kind==='quiz'?undefined:target;
@@ -130,10 +134,10 @@ export function applyAction(r:Room,a:Action,id:string):Room {
     messages:[...r.messages,{role:'teacher',text:a.title||a.text.slice(0,50),block:block.id}]};
 }
 
-export function prompt(r:Room, request:string, pages:Record<string,Page>,language:string,context?:ReadingContext,intent?:TurnIntent) {
+export function prompt(r:Room, request:string, pages:Record<string,Page>,language:string,context?:ReadingContext,intent?:TurnIntent,tutor?:ReturnType<typeof reviewContext>) {
   // Keep page IDs stable for the duration of a response. Do not send file URLs or hidden documents.
   return JSON.stringify({
-    language,request,layout:r.preferred,outline:r.plan,step:r.step+1,focus:r.focus,...context,intent,
+    language,request,layout:r.preferred,outline:r.plan,step:r.step+1,focus:r.focus,...context,intent,tutor,
     history:r.messages.slice(-16).map(m=>[m.role,m.text.slice(0,650)]),
     board:[...r.board.filter(b=>b.id!==r.focus).slice(r.preferred==='atlas'?-26:-9),...r.board.filter(b=>b.id===r.focus)].map(b=>({
       id:b.id,locked:!!b.locked||!!b.study,title:b.title,kind:b.study?.type??b.kind,topic:b.topic,experiment:b.experiment,
