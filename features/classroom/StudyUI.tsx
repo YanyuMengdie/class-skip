@@ -1,5 +1,5 @@
 import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
-import {ChevronRight, ClipboardList, Focus, Layers, Plus, Sparkles, X} from 'lucide-react';
+import {ChevronRight, ClipboardList, Layers, Plus, Sparkles, X} from 'lucide-react';
 import {FlashDeck} from './FlashDeck';
 import {QuizStudio} from './QuizStudio';
 import {type FlashItem} from './flashDeckModel';
@@ -12,19 +12,21 @@ type Kind=QuizQuestion['kind'];
 type Study=NonNullable<Block['study']>;
 export type Setup={type:Study['type'];ids?:string[]};
 type Host={
-  room:Room;language:string;solo?:string;focus:(id?:string)=>void;
+  room:Room;language:string;focus:(id:string)=>void;
   edit:(id:string,study:Study)=>void;prompt:(id:string,text:string)=>void;
   record:React.ComponentProps<typeof QuizStudio>['record'];setup:(s:Setup)=>void;
-  cards:(items:FlashItem[],ids:string[])=>void;restore:(ids:string[])=>void;
+  cards:(items:FlashItem[],ids:string[])=>void;
 };
 export const StudyHost=createContext<Host|null>(null);
 export function StudyTools({b}:{b:Block}){
   const h=useContext(StudyHost);
-  if(!h)return null;
-  if(b.study)return <button title={h.solo?'返回整块白板':'专注练习'} onClick={()=>h.focus(h.solo?undefined:b.id)}><Focus size={15}/>{h.solo?'返回':'专注'}</button>;
+  if(!h||b.study)return null;
   return <>
-    {b.kind==='table'&&<button title={h.solo?'返回白板':'展开整张表格'} onClick={()=>h.focus(h.solo?undefined:b.id)}><Focus size={14}/>{h.solo?'返回':'展开'}</button>}
-    {!!b.originals?.length&&<button title="在无限白板上找回原板书" onClick={()=>h.restore(b.originals!)}>查看原板书</button>}
+    {!!b.originals?.length&&<select aria-label="查看合并前的内容" value="" onChange={e=>h.focus(e.target.value)}>
+      <option value="" disabled>查看原板书</option>
+      {h.room.board.filter(item=>b.originals!.includes(item.id)).map(item=>
+        <option key={item.id} value={item.id}>{item.title||item.text.slice(0,40)}</option>)}
+    </select>}
     <button title="基于这块板书出题" onClick={()=>h.setup({type:'quiz',ids:[b.id]})}>Quiz</button>
     <button title="把这块板书转成闪卡" onClick={()=>h.setup({type:'flashcard',ids:[b.id]})}>闪卡</button>
   </>;
@@ -65,7 +67,7 @@ export function StudyMenu({config,room,close,show,busy,create,cards}:Props){
   const [count,setCount]=useState(8);
   const [topic,setTopic]=useState('');
   const [front,setFront]=useState(''),[back,setBack]=useState('');
-  const ids=config.ids??(room.view==='atlas'&&room.atlas?.selected?.length?room.atlas.selected:room.focus?[room.focus]:[]);
+  const ids=config.ids??(room.focus?[room.focus]:[]);
   const [scope,setScope]=useState(config.ids?.length?'board':'');
   const quiz=type==='quiz',total=quiz?Object.values(counts).reduce((n,v)=>n+(v??0),0):count;
   const history=room.board.filter(b=>b.study?.type===type).reverse();

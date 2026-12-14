@@ -12,7 +12,7 @@ type Props={
   room:Room; reveal:number; update:(b:Block)=>void; open:(c:Cite)=>void; ask:(b:Block)=>void;
 };
 type CardProps=Omit<Props,'room'|'reveal'> & {b:Block;active:boolean;canvas?:boolean;excerpt?:boolean};
-const labels={flow:'步骤',table:'对比表',note:'板书',quiz:'随堂练习',map:'关系图',bars:'数据',say:'',plan:'',focus:'',ink:'手写白板'};
+const labels={flow:'步骤',table:'对比表',note:'板书',quiz:'随堂练习',map:'关系图',bars:'数据',say:'',plan:'',focus:'',ink:'手写讲解'};
 export function Card({b,active,canvas,update,open,ask,excerpt}:CardProps) {
   const [recall,setRecall]=useState(false);
   const [edit,setEdit]=useState(false);
@@ -25,7 +25,7 @@ export function Card({b,active,canvas,update,open,ask,excerpt}:CardProps) {
         <StudyTools b={b}/>
         {!b.study&&<button title={recall?'显示内容':'遮住内容，试着回忆'} onClick={()=>setRecall(!recall)}>{recall?<Eye size={15}/>:<EyeOff size={15}/>}</button>}
         {!b.study&&b.kind==='note'&&<button title="编辑笔记" onClick={()=>{setDraft(b.text);setEdit(!edit);}}><Pencil size={14}/></button>}
-        <button title={b.locked?'允许 AI 修改':'锁定，禁止 AI 修改'} onClick={()=>update({...b,locked:!b.locked})}>{b.locked?<Lock size={15}/>:<LockOpen size={15}/>}</button>
+        {!b.study&&<button title={b.locked?'允许 AI 修改':'锁定，禁止 AI 修改'} onClick={()=>update({...b,locked:!b.locked})}>{b.locked?<Lock size={15}/>:<LockOpen size={15}/>}</button>}
         <button title="就这块提问" onClick={()=>ask(b)}><MessageCircleQuestion size={16}/></button>
       </div>
     </header>}

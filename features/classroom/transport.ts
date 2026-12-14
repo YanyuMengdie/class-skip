@@ -49,7 +49,7 @@ export async function* generate(lesson:string,signal:AbortSignal) {
   } finally { await reader.cancel().catch(()=>{}); }
 }
 
-// A short local lesson lets learners try both layouts without sending files or a model request.
+// A short local lesson without sending files or a model request.
 export const demo:Action[]=[
   {kind:'plan',rows:[['认识三个概念'],['对比情境'],['试一道题']],text:'1'},
   {kind:'say',text:'想象一下，朋友考试失利，坐在你旁边哭。\n\n你脑海里冒出的第一句话，会是什么？我们把三种可能的反应画在一起。'},
@@ -58,7 +58,7 @@ export const demo:Action[]=[
   {kind:'table',title:'看同一件事，关注点有什么不同？',rows:[['过程','关注点'],['心智化','他在想什么？'],['共情','我感受到了什么？'],['慈悲','怎样让他的痛苦少一点？']]},
   {kind:'plan',rows:[['认识三个概念'],['对比情境'],['试一道题']],text:'3'},
   {kind:'quiz',title:'“我猜他害怕让家人失望”最直接体现了什么？',rows:[['慈悲','no'],['心智化','yes'],['情绪共鸣','no']],text:'这里的关键是“猜”。你正在推断他人的心理状态。'},
-  {kind:'say',text:'点白板上的选项试试看。你也可以切换到画布，把三个例子放在一起回顾。'}
+  {kind:'say',text:'选一个答案试试看。想留着复习的内容，点「放进白板」就能收录到当前页。'}
 ].map(a=>({title:'',text:'',rows:[],view:'page',target:'',...a} as Action));
 
 function beat(text:string,rows:string[][]):Action{

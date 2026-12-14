@@ -240,7 +240,7 @@ export function RecallPractice(props:Props){
   }
   return <section className="cr-recall" aria-label="自己回忆">
     <header className="cr-rc-header">
-      <button type="button" onClick={close}><ArrowLeft size={15}/>返回讲义</button>
+      <button type="button" onClick={close}><ArrowLeft size={15}/>返回白板</button>
       <strong>自己回忆</strong>
       {!creating&&<button type="button" onClick={()=>setSetup(true)}><Plus size={15}/>新建</button>}
     </header>

@@ -5,12 +5,12 @@ import type { AnimationEntry } from './animation/types';
 // Dialogues and drawings are snapshots. Exercises are links so both views use
 // the very same attempt history, flashcard schedule and wrong-answer records.
 type Text = { title: string; text: string };
-export type PageItem =
+export type PageItem = {annotation?:string} & (
   | AnimationEntry
   | ({ id: string; type: 'dialogue'; source: number; refs: Cite[]; original: Text; summary?: Text } & Text)
   | ({ id: string; type: 'note' } & Text)
   | { id: string; type: 'drawing'; snapshot: Block; source?: number }
-  | { id: string; type: 'practice'; block: string; title: string; source?: number };
+  | { id: string; type: 'practice'; block: string; title: string; source?: number });
 
 export type Paper = {
   id: string;

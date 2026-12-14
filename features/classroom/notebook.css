@@ -5,8 +5,8 @@
 .cr-line.teacher .nb-pin:hover,.cr-root .nb-pagebar .nb-mask[aria-pressed=true]{background:#e8f0e6}
 .cr-root .nb-only{color:var(--green);background:#eef4eb;font-size:13px;white-space:nowrap}
 .cr-root .nb-only[aria-pressed=true]{background:var(--green);color:var(--paper)}
-.cr-root .nb-views{margin-right:auto;max-width:100%;display:flex;align-items:center;color:var(--green);gap:4px}
-.nb-views select,.nb-pagebar select{
+.cr-root .nb-title{margin-right:auto;display:flex;align-items:center;color:var(--green);gap:6px;font-size:14px;white-space:nowrap}
+.nb-pagebar select{
   background:transparent;color:var(--green);font-size:13px;font-weight:600;max-width:100%;min-width:0;
   padding:6px 2px;cursor:pointer;text-overflow:ellipsis;
 }
@@ -17,9 +17,8 @@
 .cr-root .nb-animate{color:var(--green);background:#f8f1df}
 @container(max-width:405px){
   .cr-root .nb-toolbar{padding-inline:5px;gap:2px}
-  .cr-root .nb-toolbar .nb-views{min-width:0;flex:1;max-width:none}
-  .cr-root .nb-toolbar .nb-views select{padding-inline:0}
-  .cr-root .nb-toolbar .nb-views svg,.cr-root .nb-toolbar .nb-animate svg,.cr-root .nb-toolbar .nb-recall svg{display:none}
+  .cr-root .nb-toolbar .nb-title{font-size:13px}
+  .cr-root .nb-toolbar .nb-title svg,.cr-root .nb-toolbar .nb-animate svg,.cr-root .nb-toolbar .nb-recall svg{display:none}
   .cr-root .nb-toolbar button{font-size:12px;padding-inline:5px}
 }
 .nb-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;container-type:inline-size;overflow-wrap:anywhere;padding-bottom:10vh;
@@ -65,7 +64,13 @@
 .nb-practice>div{margin-top:7px;flex-wrap:nowrap;background:#edf3e9;border-radius:9px;padding:4px}
 .nb-practice button:first-child,.nb-pick button{justify-content:flex-start;flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
 .nb-pick{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px;margin-top:8px}
-.cr-root .nb-pick button{display:flex;width:100%;justify-content:flex-start}
+.nb-pick>div{display:flex;align-items:center;gap:4px}
+.cr-root .nb-pick button:last-child{flex:none}
+.nb-pick small{display:block;color:var(--muted);white-space:pre-wrap}
+.nb-paper .nb-comment{padding:10px 12px;border-radius:8px;background:#fbf7e9;color:#754a22;margin-top:10px;white-space:pre-wrap}
+.nb-comment textarea{margin-bottom:6px}
+.nb-pick summary{cursor:pointer;color:var(--green);padding:6px}
+.nb-pick svg.nb-old-ink{display:block;max-width:100%;max-height:230px;margin:auto}
 .nb-prose{overflow-x:auto;max-width:100%;text-align:left}
 .nb-prose table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.94em;line-height:1.65}
 .nb-prose th,.nb-prose td{border:1px solid #dbe4db;padding:9px 12px;min-width:80px}
@@ -83,7 +88,6 @@
   .nb-pagebar{padding:5px 6px;gap:0}
   .cr-root .nb-pagebar button{padding:6px 4px}
   .cr-root .nb-toolbar{padding:5px;gap:2px}
-  .nb-views>svg,.nb-toolbar .nb-recall svg{display:none}
 }
 @media(max-width:1220px){
   .cr-root .cr-layouts button svg,.cr-root .cr-top b svg,.cr-root .cr-top .cr-study-link svg{display:none}

@@ -126,7 +126,7 @@ export default function AnimationStudio(props:Props){
   },[route]);
   return <div className="an-studio">
     <div className="an-bar">
-      <button type="button" onClick={close}><ArrowLeft size={16}/>返回讲义</button>
+      <button type="button" onClick={close}><ArrowLeft size={16}/>返回白板</button>
       {route.kind==='create'?<button type="button" onClick={()=>change(previous??first)}><PlayCircle size={15}/>{previous?'返回动画':'看五科示范'}</button>:
         <button type="button" className="an-new" onClick={()=>{setPrevious(route);change({kind:'create'})}}><Sparkles size={14}/>画我的内容</button>}
       <button type="button" aria-label="关闭动画讲解" onClick={close}><X size={16}/></button>

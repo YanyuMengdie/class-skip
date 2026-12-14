@@ -3,11 +3,11 @@ import {ArrowLeft, ArrowUp, BookOpen, Check, ChevronRight, FileText, FolderOpen,
 import type {CloudSession} from '@/types';
 import {fetchFileFromUrl, loadPdfDocumentFromFile} from '@/lib/pdf/pdfUtils';
 import {turnIntent} from './turnIntent';
-import {activePage,collectTurns,editPage,fromBoard,notebookOf,pinnedPractice,pinItem,recallText,type Notebook,type PageItem} from './notebook';
-import {applyAction, emptyRoom, excerpts, uid, type Block, type Cite, type Room, type View} from './lesson';
+import {activePage,collectTurns,editPage,fromBoard,notebookOf,pinItem,recallText,type Notebook,type PageItem} from './notebook';
+import {applyAction, emptyRoom, excerpts, uid, type Block, type Cite, type Room} from './lesson';
 import {classroomStore} from './store';
-import {demo, penDemo, teach} from './transport';
-import {Board, Card} from './Board';
+import {demo, teach} from './transport';
+import {Card} from './Board';
 import {FindLecture,SourceLink} from './Sources';
 import {LectureNotesProvider} from './lectureNotes';
 import {RequestNote} from './Handout';
@@ -20,8 +20,6 @@ import {InkBoard, type LivePen} from './InkBoard';
 import {inkDuration} from './ink';
 import './classroom.css';
 import './desk.css';
-import {Atlas} from './Atlas';
-import {atlasAdded,atlasCommand,atlasReveal} from './atlasModel';
 import {StudyHost,StudyMenu,type Setup} from './StudyUI';
 import {studyIntent,studyBlock,type StudySpec} from './studyTools';
 import {insertBlock,migrate,runStudy} from './studySession';
@@ -39,7 +37,6 @@ const AnimationStudio=React.lazy(()=>import('./animation/AnimationStudio'));
 type Props={owner:string;files:CloudSession[];language:string;back:()=>void};
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const narrow=()=>window.innerWidth<880;
-const modes={auto:'课堂板书',page:'讲义页',canvas:'画布',ink:'手写白板',atlas:'无限白板'};
 
 function Illustration(){
   return <svg aria-hidden="true" className="cr-art" viewBox="0 0 340 162">
@@ -77,7 +74,7 @@ export default function Classroom({owner,files,language,back}:Props){
   const store=useMemo(()=>classroomStore(owner),[owner]);
   const [rooms,setRooms]=useState<Room[]>([]);
   const [room,setRoom]=useState<Room>(emptyRoom);
-  const [surface,setSurface]=useState<'paper'|'archive'|'recall'|'animation'>('paper');
+  const [surface,setSurface]=useState<'paper'|'preview'|'recall'|'animation'>('paper');
   const [animation,setAnimation]=useState<AnimationRoute>({kind:'demo',id:'bio'});
   const [anchor,setAnchor]=useState<{id:string}>();
   const book=useMemo(()=>notebookOf(room),[room.notebook,room.id]);
@@ -93,11 +90,12 @@ export default function Classroom({owner,files,language,back}:Props){
   const [max,setMax]=useState<Pane>(),[lookup,setLookup]=useState<{q:string}>(),[selection,setSelection]=useState<LectureSelection>();
   const [attachedNote,setAttachedNote]=useState<NoteRequest>();
   const [returnNote,setReturnNote]=useState<Cite>();
-  const [reveal,setReveal]=useState(0);
   const [solo,setSolo]=useState<string>(),[setup,setSetup]=useState<Setup>();
   const [progress,setProgress]=useState('');
   const record=useQuizBank(owner,room.docs,setError);
-  const exercise=solo?room.board.find(b=>b.id===solo):undefined;
+  // A requested explanation follows the current block only while its preview is open.
+  const activeId=solo??(surface==='preview'?room.focus:undefined);
+  const previewBlock=activeId?blocks.get(activeId):undefined;
   const mode=currentLayout(room),single=compact?mobile:max;
   const visible=(p:Pane)=>single?single===p:panes[mode].includes(p);
   const board=visible('board'),wide=max==='board';
@@ -106,14 +104,12 @@ export default function Classroom({owner,files,language,back}:Props){
   },[surface,solo,board]);
   const [preview,setPreview]=useState<Cite>();
   const [library,setLibrary]=useState(false),[search,setSearch]=useState(''),[picked,setPicked]=useState<string[]>([]);
-  const [note,setNote]=useState(false),[noteText,setNoteText]=useState('');
   const fileInput=useRef<HTMLInputElement>(null),input=useRef<HTMLTextAreaElement>(null),log=useRef<HTMLDivElement>(null);
-  const running=useRef<AbortController|null>(null),alive=useRef(false),undo=useRef<Room[]>([]);
-  const [canUndo,setCanUndo]=useState(false);
+  const running=useRef<AbortController|null>(null),alive=useRef(false);
+  const [previousBlock,setPreviousBlock]=useState<Block>();
   const [live,setLive]=useState<LivePen>(),[paused,setPaused]=useState(false);
   const [seek,setSeek]=useState<{id:string}>();
   const frozen=useRef(false);
-  const selected=room.board.find(b=>b.id===room.focus)??room.board.at(-1);
   function freeze(value:boolean){
     frozen.current=value;
     if(live)live.paused=value;
@@ -134,7 +130,7 @@ export default function Classroom({owner,files,language,back}:Props){
   }
   function pin(item:PageItem){
     if(paused)freeze(false);
-    setSurface('paper');setSolo(undefined);setNote(false);
+    setSurface('paper');setSolo(undefined);
     if(!board)showPane('board');
     setPanel(false);
     setRoom(r=>{
@@ -158,7 +154,7 @@ export default function Classroom({owner,files,language,back}:Props){
   }
   function animate(route:AnimationRoute){
     if(paused)freeze(false);
-    setNote(false);setSolo(undefined);setAnimation(route);setSurface('animation');
+    setSolo(undefined);setAnimation(route);setSurface('animation');
     if(!board)showPane('board');
     setPanel(false);
   }
@@ -184,11 +180,11 @@ export default function Classroom({owner,files,language,back}:Props){
   function switchRoom(next:Room){
     setAnimation({kind:'demo',id:'bio'});
     setSurface('paper');setAnchor(undefined);
-    next=migrate(next);setSetup(undefined);setSolo(undefined);
+    next=migrate({...next,preferred:'auto',view:'page'});setSetup(undefined);setSolo(undefined);
     setSeek(undefined);
     setReturnNote(undefined);
     setRoom(next);setMax(undefined);setMobile('talk');setLookup(undefined);setSelection(undefined);setAttachedNote(undefined);
-    setError('');setNote(false);setNoteText('');undo.current=[];setCanUndo(false);
+    setError('');setPreviousBlock(undefined);
     if(narrow()||next.docs.length)setPanel(false);
   }
   useEffect(()=>{
@@ -218,27 +214,18 @@ export default function Classroom({owner,files,language,back}:Props){
     function escape(e:KeyboardEvent){
       if(e.key!=='Escape')return;
       if(setup)setSetup(undefined);
-      else if(solo)setSolo(undefined);
+      else if(solo||surface==='preview')backToPaper();
       else if(library)setLibrary(false);
-      else if(note)setNote(false);
       else if(panel)setPanel(false);
       else if(surface==='recall'||surface==='animation')setSurface('paper');
       else if(max)setMax(undefined);
       else setMobile('talk');
     }
     window.addEventListener('keydown',escape);return ()=>window.removeEventListener('keydown',escape);
-  },[library,note,max,panel,setup,solo,surface]);
-  function remember(r:Room){
-    undo.current=[...undo.current.slice(-14),r];setCanUndo(true);
-  }
-  function restore(){
-    const last=undo.current.pop();
-    if(last)setRoom(prev=>({...prev,atlas:last.atlas,preferred:last.preferred,focus:last.focus,view:last.view,
-      board:last.board.map(b=>{
-        const current=prev.board.find(x=>x.id===b.id);
-        return current?.study?{...b,study:current.study}:b;
-      }).concat(prev.board.filter(b=>pinnedPractice(prev,b.id)&&!last.board.some(old=>old.id===b.id)))}));
-    setCanUndo(!!undo.current.length);
+  },[library,max,panel,setup,solo,surface,paused]);
+  function backToPaper(){
+    if(paused)freeze(false);
+    setSolo(undefined);setSurface('paper');setSeek(undefined);
   }
   async function remove(r:Room){
     if(blocked||!confirm('删除本机这间课堂及其对话、讲义、板书和练习记录？资料库中的原 PDF 会保留。'))return;
@@ -288,32 +275,24 @@ export default function Classroom({owner,files,language,back}:Props){
     input.current?.focus();
   }
   function show(id:string,stepId?:string){
-    setSetup(undefined);setSolo(undefined);
-    setSurface('archive');
+    if(paused)freeze(false);
+    setSetup(undefined);setSolo(id);
+    setSurface('paper');
     setSeek(stepId?{id:stepId}:undefined);
-    showPane('board');
+    if(!board)showPane('board');
     setRoom(r=>{
       const block=r.board.find(b=>b.id===id);
       const cite=block?.steps?.find(s=>s.id===stepId)?.cite??block?.cite;
       const next={...r,focus:id};
-      return block?.study?atlasReveal(next,id):followSource(atlasReveal(next,id),cite);
+      return block?.study?next:followSource(next,cite);
     });
-    setReveal(n=>n+1);
-  }
-  function layout(v:View|'auto'|'paper'){
-    setSolo(undefined);
-    setNote(false);
-    setSurface(v==='paper'?'paper':'archive');
-    if(!board)showPane('board');
-    if(paused)freeze(false);
-    if(v!=='paper')setRoom(r=>({...r,preferred:v,view:v==='auto'?'page':v}));
   }
   function update(b:Block){
-    remember(room);
+    setPreviousBlock(blocks.get(b.id));
     setRoom(r=>({...r,board:r.board.map(old=>old.id===b.id?b:old)}));
   }
   function ask(b:Block){
-    if(room.view==='ink'&&busy)stop();
+    if(b.steps&&busy)stop();
     showPane('talk');
     setRoom(r=>({...r,focus:b.id,draft:'关于「'+(b.title||b.text.slice(0,36))+'」，'+r.draft}));
     setTimeout(()=>input.current?.focus(),50);
@@ -344,7 +323,7 @@ export default function Classroom({owner,files,language,back}:Props){
     if(busy)stop();
     removeNote();
     showPane('talk');setSelection(s);setError('');
-    setRoom(r=>({...r,...(ink?{preferred:'ink' as const,view:'ink' as const}:{}),
+    setRoom(r=>({...r,
       draft:r.draft||(ink?'请在手写白板上讲解这部分内容。':s.fullPage?'请讲讲这一页。':'请帮我讲清楚框选的部分。')}));
     setTimeout(()=>input.current?.focus(),50);
   }
@@ -359,7 +338,7 @@ export default function Classroom({owner,files,language,back}:Props){
     setTimeout(()=>input.current?.focus(),50);
   }
   function promptStudy(id:string,text:string){
-    setSolo(undefined);
+    backToPaper();
     showPane('talk');setSelection(undefined);removeNote();setError('');
     setRoom(r=>({...r,focus:id,draft:text+(r.draft?'\n'+r.draft:'')}));
     setTimeout(()=>input.current?.focus(),60);
@@ -367,21 +346,15 @@ export default function Classroom({owner,files,language,back}:Props){
   function makeCards(items:FlashItem[],ids:string[]){
     if(!items.length)return;
     const b=studyBlock(createDeck(items),'Flashcard · '+items.length+' 张');
-    remember(room);setSetup(undefined);showPane('board');setSolo(b.id);
-    setRoom(r=>insertBlock(r,b,ids));setReveal(n=>n+1);
-  }
-  function action(op:'merge'|'quiz'|'flashcard'|'explain',ids:string[]){
-    if(op==='quiz'||op==='flashcard'){setSetup({type:op,ids});return;}
-    if(op==='explain'){
-      const names=room.board.filter(b=>ids.includes(b.id)).map(b=>b.title);
-      promptStudy(ids[0],'请讲解这些板书之间的关系。'+names.join('、'));return;
-    }
-    void send('把选中的 '+ids.length+' 块板书拼成一张去重的综合对照表。',false,undefined,undefined,{task:'merge',ids});
+    setSetup(undefined);if(!board)showPane('board');setSurface('paper');setSolo(b.id);
+    setRoom(r=>insertBlock(r,b,ids));
   }
   async function send(raw:string,example=false,region?:LectureSelection,handout?:NoteRequest,spec?:StudySpec){
     const request=raw.trim();
     const chosen=handout&&!request.includes(noteDraft(handout))?{...handout,action:'ask' as const}:handout;
-    const work=example||chosen?.action==='quiz'?undefined:spec??studyIntent(request);
+    const task=example||chosen?.action==='quiz'?undefined:spec??studyIntent(request);
+    // Old canvas commands must not silently edit a hidden layout.
+    const work=task?.task==='organize'?undefined:task;
     setProgress('');
     if(!request||!ready||upload)return;
     if(!example&&!busy&&!work&&!region&&!handout&&asksForAnimation(request)){
@@ -401,24 +374,17 @@ export default function Classroom({owner,files,language,back}:Props){
     if(handout)setAttachedNote(undefined);
     if(narrow())setPanel(false);
     freeze(false);setLive(undefined);setSeek(undefined);
-    const start=example?{...emptyRoom(),preferred:room.preferred,view:room.view}:room;
+    const start=example?emptyRoom():room;
     if(example){switchRoom(start);setPanel(false);}
-    const preference=surface==='archive'?start.preferred:'auto';
-    const force=work?.task==='merge'||work?.task==='organize'||/(?:用|在|切到|换成|打开)无限白板/.test(request)?'atlas':
-      /用手写白板|换成手写|切到手写|用手写板书|use handwriting/i.test(request)?'ink':/用画布|换成画布|切到画布|用无限画布|use canvas/i.test(request)?'canvas':
-      /用讲义页|切到讲义|换成讲义|use page/i.test(request)?'page':/自动选择|自动模式/.test(request)?'auto':preference;
-    const intent=turnIntent(request,force,chosen?.action);
+    const intent=turnIntent(request,'auto',chosen?.action);
+    const ink=intent==='board'&&(chosen?.action==='ink'||/手写|边讲边画|handwriting/i.test(request));
     const wantsBoard=example||!!work||intent!=='chat';
-    if(wantsBoard){
-      remember(start);setSolo(undefined);
-      if(!work||work.task==='organize'||work.task==='merge')setSurface('archive');
-    }
-    const next:Room={...start,preferred:force,view:force==='auto'?start.view:force,name:start.name||request.slice(0,30),
+    const next:Room={...start,preferred:'auto',view:'page',name:start.name||request.slice(0,30),
       draft:'',messages:[...start.messages,...(interrupted?[{role:'system' as const,text:'已打断上一段，保留完成的板书。'}]:[]),
         {role:'user',text:request,cite:region?{doc:region.doc,name:region.name,page:region.page,quote:region.text.slice(0,120)}:
           handout?{doc:handout.doc,name:handout.name,page:handout.page,quote:'',
             note:{entryId:handout.entryId,index:handout.index}}:undefined}]};
-    if(wantsBoard)setMax(undefined);
+    if(wantsBoard&&!board)setMax(undefined);
     setRoom(wantsBoard?withPane(next,'board'):next);
     try{
       const books=await Promise.all(start.docs.filter(d=>d.enabled).map(async doc=>{
@@ -433,24 +399,20 @@ export default function Classroom({owner,files,language,back}:Props){
       if(work){
         const apply=await runStudy(start,request,work,pages,language,context,ctl.signal,s=>{if(!ctl.signal.aborted)setProgress(s);});
         if(ctl.signal.aborted)return;
-        if(work.task==='quiz'||work.task==='flashcard'){
-          setSolo(apply(next).focus);
-          if(surface==='recall'||surface==='animation')setSurface('paper');
-        }
+        setSurface('paper');setSolo(apply(next).focus);
         setRoom(prev=>prev.id===start.id?apply(prev):prev);
         if(narrow())setMobile('board');
         if(window.innerWidth<1400)setPanel(false);
-        setReveal(n=>n+1);
         return;
       }
       const first=Object.values(pages).find(p=>p.text.length>=40);
       if(first&&chosen?.action!=='quiz')setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
-      const seq=example?(force==='ink'?penDemo:demo):teach({...start,preferred:force},request,pages,language,ctl.signal,context,intent);
-      let last=0,openedMobileBoard=false;
+      const seq=example?demo:teach({...start,preferred:ink?'ink':'auto'},request,pages,language,ctl.signal,context,intent);
+      let last=0,openedPreview=false;
       let sheetId=start.board.find(b=>b.id===start.focus&&b.kind==='ink'&&!b.locked)?.id;
       for await(const action of seq){
         if(ctl.signal.aborted)return;
-        const delay=(example&&force!=='ink'?1550:480)-(Date.now()-last);
+        const delay=(example?1550:480)-(Date.now()-last);
         if(delay>0)await sleep(delay);
         while(frozen.current&&!ctl.signal.aborted)await sleep(65);
         if(ctl.signal.aborted)return;
@@ -468,19 +430,15 @@ export default function Classroom({owner,files,language,back}:Props){
           beat={...action,target:sheetId};
         }
         setRoom(prev=>{
-          let next=migrate(applyAction(prev,beat,id));
-          if(next.view==='atlas'&&next.focus&&beat.kind!=='plan'&&beat.kind!=='say'){
-            const selectedByRequest=/选中|这[个几一块张]|刚才|上面|继续/.test(request)?start.atlas?.selected:undefined;
-            next=next.focus===id?atlasAdded(next,[id],beat.related?.length?beat.related:selectedByRequest):atlasReveal(next,next.focus);
-          }
+          const next=migrate(applyAction(prev,beat,id));
           return followSource(next,beat.cite);
         });
         if(action.kind!=='plan'&&action.kind!=='say'){
-          if(narrow()&&!openedMobileBoard&&wantsBoard){
-            openedMobileBoard=true;setMobile('board');
+          if(!openedPreview&&wantsBoard){
+            openedPreview=true;setSolo(undefined);setSurface('preview');
+            if(narrow())setMobile('board');
           }
           if(!start.board.length&&window.innerWidth<1400)setPanel(false);
-          setReveal(n=>n+1);
         }
         if(pen){
           // Hold the next streamed action until the pen and caption have played.
@@ -511,8 +469,7 @@ export default function Classroom({owner,files,language,back}:Props){
   }
   if(!ready)return <div className="cr-root">正在打开课堂…</div>;
   return <LectureNotesProvider key={owner} owner={owner} files={files} target={returnNote} onLocated={()=>setReturnNote(undefined)}><FindLecture.Provider value={findLecture}><RequestNote.Provider value={askNote}>
-    <StudyHost.Provider value={{room,language,record,solo,focus:setSolo,setup:setSetup,prompt:promptStudy,cards:makeCards,
-      restore:ids=>{setSolo(undefined);remember(room);setRoom(r=>atlasCommand(r,'show',ids));},
+    <StudyHost.Provider value={{room,language,record,focus:show,setup:setSetup,prompt:promptStudy,cards:makeCards,
       edit:(id,study)=>setRoom(r=>({...r,board:r.board.map(b=>b.id===id?{...b,study}:b)}))}}>
     <div className="cr-root" data-preserve-language="true"
       onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}}
@@ -596,7 +553,7 @@ export default function Classroom({owner,files,language,back}:Props){
           </div>:room.messages.map((m,i)=><div key={room.id+i} data-message={i} className={'cr-line '+m.role}>
             {m.stepId?<div className="cr-rich"><PaperText text={m.text}/><SourceLink cite={m.cite} refs={m.refs} open={openSource}/>
               <button className="cr-to-ink" disabled={!room.board.some(b=>b.id===m.block)} onClick={()=>show(m.block!,m.stepId)}><PenLine size={13}/>看这一步</button></div>
-            :m.block?<><button onClick={()=>{show(m.block!);if(blocks.get(m.block!)?.study)setSolo(m.block);}} disabled={!blocks.has(m.block)}><Presentation size={16}/>{m.text}<ChevronRight size={15}/></button>
+            :m.block?<><button onClick={()=>show(m.block!)} disabled={!blocks.has(m.block)}><Presentation size={16}/>{m.text}<ChevronRight size={15}/></button>
               {blocks.has(m.block)&&pinControl(fromBoard(blocks.get(m.block)!,i))}</>
               :m.role==='teacher'?<><PaperText text={m.text}/><SourceLink cite={m.cite} refs={m.refs} open={openSource}/></>:<>{m.text}<SourceLink cite={m.cite} open={openSource}/></>}
             {turns.has(i)&&(!busy||i<lastQuestion)&&<div>{pinControl(turns.get(i)!)}
@@ -646,36 +603,19 @@ export default function Classroom({owner,files,language,back}:Props){
         </div>
         </>}
         board={<>
-        {((surface!=='recall'&&surface!=='animation')||exercise)&&<div className="cr-tools nb-toolbar">
-          {exercise?<><button style={{marginRight:'auto'}} onClick={()=>setSolo(undefined)}><ArrowLeft size={15}/>{surface==='paper'?'返回讲义':'返回白板'}</button>
-            {pinControl(fromBoard(exercise,room.messages.findIndex(m=>m.block===exercise.id)))}</>:<>
-          <label className="nb-views"><NotebookPen size={15}/>
-            <select aria-label="白板视图" value={surface==='paper'?'paper':room.preferred} onChange={e=>layout(e.target.value as View|'auto'|'paper')}>
-              <option value="paper">我的讲义</option>
-              {(Object.keys(modes) as (keyof typeof modes)[]).map(v=><option key={v} value={v}>{modes[v]}</option>)}
-            </select>
-          </label>
-          {surface==='archive'&&<>
-            <button title="添加便签" onClick={()=>setNote(!note)}><PenLine size={16}/></button>
-            <button title="撤销白板修改" disabled={!canUndo||busy} onClick={restore}><RotateCcw size={16}/></button>
-          </>}
+        {((surface!=='recall'&&surface!=='animation')||previewBlock)&&<div className="cr-tools nb-toolbar">
+          {previewBlock?<><button style={{marginRight:'auto'}} onClick={backToPaper}><ArrowLeft size={15}/>返回白板</button>
+            {previousBlock?.id===previewBlock.id&&<button title="撤销这次修改" disabled={busy} onClick={()=>{update(previousBlock);setPreviousBlock(undefined);}}><RotateCcw size={15}/></button>}
+            {pinControl(fromBoard(previewBlock,room.messages.findIndex(m=>m.block===previewBlock.id)))}</>:<>
+          <strong className="nb-title"><NotebookPen size={16}/>我的白板</strong>
           <button className="nb-animate" onClick={()=>animate(animation)}><Clapperboard size={15}/>动画讲解</button>
-          <button className="nb-recall" onClick={()=>{if(paused)freeze(false);setNote(false);setSurface('recall');}}><Network size={15}/>自己回忆</button>
+          <button className="nb-recall" onClick={()=>{if(paused)freeze(false);setSurface('recall');}}><Network size={15}/>自己回忆</button>
           </>}
           <button title="收起白板" onClick={()=>closePane('board')}><X size={16}/></button>
         </div>}
-        {note&&surface==='archive'&&!exercise&&<form className="cr-add" onSubmit={e=>{
-          e.preventDefault();if(!noteText.trim())return;
-          remember(room);const id=uid();
-          setRoom(r=>{const next=applyAction(r,{kind:'note',title:'我的便签',text:noteText.trim(),target:'',rows:[],view:r.view},id);
-            const pasted={...next,board:next.board.map(b=>b.id===id?{...b,locked:true}:b)};
-            return r.view==='atlas'?atlasAdded(pasted,[id],r.atlas?.selected):pasted;});setNote(false);setNoteText('');setSolo(undefined);setReveal(n=>n+1);
-        }}>
-          <textarea autoFocus placeholder="记录自己的理解…" value={noteText} onChange={e=>setNoteText(e.target.value)} maxLength={2000}/>
-          <button className="cr-solid">贴到白板</button>
-        </form>}
         {busy&&progress&&!visible('talk')&&<div className="cr-study-wait">{progress}<button onClick={stop}>停止</button></div>}
-        {exercise?<div className={'cr-pages cr-solo'+(exercise.kind==='table'?' cr-solo-table':'')}><Card key={exercise.id} b={exercise} active update={update} ask={ask} open={openSource}/></div>
+        {previewBlock?.steps?.length?<InkBoard key={previewBlock.id} block={previewBlock} live={live} busy={busy} paused={paused} pause={()=>freeze(!paused)} seek={seek} update={update} ask={ask} open={openSource}/>
+          :previewBlock?<div className={'cr-pages cr-solo'+(previewBlock.kind==='table'?' cr-solo-table':'')}><Card key={previewBlock.id} b={previewBlock} active update={update} ask={ask} open={openSource}/></div>
           :surface==='animation'?<React.Suspense fallback={<div className="cr-empty">正在打开动画讲解…</div>}>
             <AnimationStudio key={room.id+'/'+paper.id} room={room} route={animation} language={language}
               read={store.read} notes={recallText(paper,room.board)} saved={saved} pin={pin}
@@ -694,21 +634,8 @@ export default function Classroom({owner,files,language,back}:Props){
             language={language} read={store.read} notes={recallText(paper,room.board)} state={paper.recall}
             save={recall=>changeBook(b=>editPage(b,paper.id,p=>({...p,recall})))}
             open={openSource} close={()=>setSurface('paper')}/>
-          :surface==='paper'?<NotebookView key={room.id} room={room} change={changeBook} trace={trace} anchor={anchor}
-            language={language} open={openSource} show={setSolo} play={entry=>animate({kind:'view',entry})}/>
-          :room.view==='atlas'?<Atlas room={room} reveal={reveal} update={update} open={openSource} ask={ask}
-            change={(edit,silent)=>{if(!silent)remember(room);setRoom(edit);}} onAction={action}/>
-          :selected&&room.view==='ink'?<>
-          <div className="cr-sheet-picker">
-            <select aria-label="切换板书" value={selected.id} onChange={e=>show(e.target.value)}>
-              {room.board.map((b,i)=><option key={b.id} value={b.id}>{i+1} · {b.title||b.text.slice(0,32)}</option>)}
-            </select>
-            {paused&&!selected.steps&&<button onClick={()=>freeze(false)}>继续</button>}
-          </div>
-          {selected.steps?.length?<InkBoard key={selected.id} block={selected} live={live} busy={busy} paused={paused} pause={()=>freeze(!paused)} seek={seek} update={update} ask={ask} open={openSource}/>
-            :<div className="cr-pages"><Card key={selected.id} b={selected} active update={update} ask={ask} open={openSource}/>
-              {!selected.study&&!busy&&<button className="cr-solid" onClick={()=>void send('请把当前选中的「'+selected.title+'」用手写白板重新讲一遍，保留原来的内容。')}><PenLine size={15}/>用手写白板重讲这块</button>}</div>}
-        </>:room.board.length?<Board room={room} reveal={reveal} update={update} ask={ask} open={openSource}/>:<div className="cr-empty"><Presentation size={34}/>{room.view==='ink'?'手写白板已就绪，发送问题开始讲解':'老师的板书会出现在这里'}</div>}
+          :<NotebookView key={room.id} room={room} change={changeBook} trace={trace} anchor={anchor}
+            language={language} open={openSource} show={id=>show(id)} play={entry=>animate({kind:'view',entry})}/>}
         </>}/>
     </div>
     {library&&<div className="cr-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setLibrary(false);}}>
@@ -732,6 +659,6 @@ export default function Classroom({owner,files,language,back}:Props){
       </section>
     </div>}
     {setup&&<StudyMenu room={room} config={setup} busy={blocked} close={()=>setSetup(undefined)} cards={makeCards}
-      show={id=>{show(id);setSolo(id);}} create={(message,spec)=>{setSetup(undefined);void send(message,false,undefined,undefined,spec);}}/>}
+      show={id=>show(id)} create={(message,spec)=>{setSetup(undefined);void send(message,false,undefined,undefined,spec);}}/>}
   </div></StudyHost.Provider></RequestNote.Provider></FindLecture.Provider></LectureNotesProvider>;
 }

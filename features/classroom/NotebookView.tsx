@@ -17,6 +17,7 @@ import {
 import { Card } from './Board';
 import { SourceLink } from './Sources';
 import { summarizeTurn } from './summarizeTurn';
+import { lenses, type Stroke } from './atlasModel';
 import type { AnimationEntry } from './animation/types';
 import './notebook.css';
 
@@ -105,11 +106,42 @@ function Editor({item, language, update, pageHeading}: Pick<Props,'language'> & 
   </>;
 }
 
+// Preserve old pen marks without reopening an editable canvas. Anchored
+// strokes use local block coordinates, unanchored ones belong to a layout.
+function OldMarks({room}:{room:Room}) {
+  const groups=new Map<string,Stroke[]>();
+  for(const line of room.atlas?.strokes??[]){
+    if(line.points.length<4)continue;
+    const key=line.anchor?'block-'+line.anchor:'page-'+(line.lens??'map');
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key)!.push(line);
+  }
+  if(!groups.size)return null;
+  return <details><summary>以前的手写批注 · {groups.size} 组</summary>
+    {[...groups].map(([key,lines])=>{
+      const {anchor,lens}=lines[0];
+      const name=anchor?room.board.find(b=>b.id===anchor)?.title||'板书':lenses[lens??'map'];
+      let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+      for(const {points} of lines)for(let i=0;i+1<points.length;i+=2){
+        left=Math.min(left,points[i]);right=Math.max(right,points[i]);
+        top=Math.min(top,points[i+1]);bottom=Math.max(bottom,points[i+1]);
+      }
+      return <section key={key}><small>{name}</small>
+        <svg className="nb-old-ink" role="img" aria-label={name+'的笔迹'}
+          viewBox={[left-12,top-12,right-left+24,bottom-top+24].join(' ')}>
+          {lines.map((line,i)=><polyline key={i} points={line.points.join(' ')} stroke={line.color}
+            fill="none" strokeWidth={line.color==='#e9ad2b'?12:3} strokeLinecap="round" strokeLinejoin="round"/>)}
+        </svg></section>;
+    })}
+  </details>;
+}
+
 export function NotebookView({room,change,language,trace,open,show,play,anchor}: Props) {
   const book = notebookOf(room), page = activePage(book);
   const [retell,setRetell] = useState(false);
   const [rename,setRename] = useState(false);
   const [library,setLibrary] = useState(false);
+  const [annotating,setAnnotating] = useState<string>();
   const scroller = useRef<HTMLDivElement>(null);
   const practice = page.items.filter(i=>i.type==='practice');
   const content = page.items.filter(i=>i.type!=='practice');
@@ -117,7 +149,7 @@ export function NotebookView({room,change,language,trace,open,show,play,anchor}:
   const added = new Set(page.items.map(item=>item.id));
 
   useEffect(()=>{
-    setRetell(false);setRename(false);setLibrary(false);
+    setRetell(false);setRename(false);setLibrary(false);setAnnotating(undefined);
     scroller.current?.scrollTo(0,0);
   },[page.id]);
   useEffect(()=>{
@@ -180,10 +212,14 @@ export function NotebookView({room,change,language,trace,open,show,play,anchor}:
         <button className="cr-solid" onClick={()=>setRetell(false)}>对照讲义</button>
       </div> : <div className="nb-grid">
         <div>
-          {!page.items.length&&<p className="nb-empty">在课堂回答下点「放进白板」，把值得再看的问答留在这里。{room.board.length?'之前的板书和练习也可以从下方收录。':'也可以直接写笔记。'}</p>}
+          {!page.items.length&&<p className="nb-empty">在课堂回答下点「放进白板」，把值得再看的问答留在这里。也可以直接写笔记。</p>}
           {content.map((item,i)=><section data-entry={item.id} key={item.id} className="nb-entry">
             <div className="nb-inline nb-entrybar">
-              <span>{item.type==='note'?'我的笔记':item.type==='drawing'?'课堂板书':item.type==='animation'?'动画讲解':'我当时的疑问'}</span>
+              <span>{item.type==='note'?'我的笔记':item.type==='drawing'?'图文讲解':item.type==='animation'?'动画讲解':'我当时的疑问'}</span>
+              <button aria-pressed={annotating===item.id} onClick={()=>setAnnotating(annotating===item.id?undefined:item.id)}>
+                <PencilLine size={13}/>批注</button>
+              {item.type==='drawing'&&room.board.some(b=>b.id===item.snapshot.id)&&
+                <button onClick={()=>show(item.snapshot.id)}>{item.snapshot.steps?.length?'回放':'查看原件'}</button>}
               {'source' in item&&item.source!==undefined&&<button onClick={()=>trace(item.source!)}><MessageSquareText size={13}/>回看对话</button>}
               {content.length>1&&<>
                 <button disabled={!i} title="上移" onClick={()=>update(p=>reorder(p,item.id,-1))}><ArrowUp size={14}/></button>
@@ -198,17 +234,26 @@ export function NotebookView({room,change,language,trace,open,show,play,anchor}:
               <Card b={item.snapshot} excerpt active={false} update={()=>{}} open={open} ask={()=>{}}/> :
               <Editor item={item} pageHeading={page.title} language={language} update={next=>update(p=>({...p,items:p.items.map(other=>item.id===other.id?next:other)}))}/>}
             {item.type==='dialogue'&&<SourceLink refs={item.refs} open={open}/>}
+            {annotating===item.id?<div className="nb-comment">
+              <textarea autoFocus rows={3} aria-label="这段的批注" placeholder="写下对这段内容的理解…" value={item.annotation??''}
+                onChange={e=>{const annotation=e.target.value;update(p=>({...p,items:p.items.map(entry=>entry.id===item.id?{...entry,annotation}:entry)}));}}/>
+              <button onClick={()=>setAnnotating(undefined)}><Check size={14}/>完成批注</button>
+            </div>:item.annotation&&<div className="nb-comment">{item.annotation}</div>}
           </section>)}
           <div className="nb-inline nb-add">
             <button onClick={addNote}><Plus size={14}/>写笔记</button>
-            {!!room.board.length&&<button aria-expanded={library} onClick={()=>setLibrary(!library)}>收录板书与练习<ChevronDown size={14}/></button>}
+            {(!!room.board.length||!!room.atlas?.strokes?.length)&&<button aria-expanded={library} onClick={()=>setLibrary(!library)}>历史板书与练习<ChevronDown size={14}/></button>}
           </div>
-          {library&&<div className="nb-pick">{[...room.board].reverse().map(b=>{
+          {library&&<div className="nb-pick"><OldMarks room={room}/>{[...room.board].reverse().map(b=>{
             const item=fromBoard(b,room.messages.findIndex(m=>m.block===b.id));
             const has=added.has(item.id);
-            return <button key={b.id} disabled={has} onClick={()=>{update(p=>pinItem(p,item));setLibrary(false);}}>
-              {has?<Check size={15}/>:<Plus size={15}/>}<span>{b.title||b.text.slice(0,70)||'板书'}</span>
-            </button>;
+            const annotation=room.atlas?.notes?.[b.id];
+            return <div key={b.id}>
+              <button onClick={()=>show(b.id)}><span>{b.title||b.text.slice(0,70)||'板书'}{annotation&&<small>原批注 · {annotation}</small>}</span></button>
+              <button disabled={has} onClick={()=>{update(p=>pinItem(p,item));setLibrary(false);}}>
+                {has?<><Check size={15}/>已收录</>:<><Plus size={15}/>收录</>}
+              </button>
+            </div>;
           })}</div>}
           {!!practice.length&&<div className="nb-practice">
             <small>这一页的练习</small>

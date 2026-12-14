@@ -19,6 +19,21 @@ const deck = createDeck([{ id: 'c', front: '正面', back: '背面', hint: '', c
 const flash = studyBlock(deck, '练习卡');
 
 describe('personal handouts', () => {
+  it('keeps a personal annotation across reloads without overwriting an old drawing or its source notes', async () => {
+    const original = fromBoard(drawing);
+    const page = pinItem(blankPage('page'), {...original, annotation:'按我的理解'});
+    const db = classroomStore('annotated-board');
+    const room: Room = {...emptyRoom(), preferred:'atlas', view:'atlas', board:[drawing],
+      atlas:{notes:{diagram:'旧批注'}},notebook:{pages:[page],active:page.id}};
+    await db.save(room);
+    const [restored] = await db.list();
+    expect(restored.atlas?.notes?.diagram).toBe('旧批注');
+    expect(pinItem(activePage(notebookOf(restored)),original).items)
+      .toEqual([{...original,annotation:'按我的理解'}]);
+    expect(restored.board).toEqual([drawing]);
+    await db.remove(restored);
+  });
+
   it('pins a whole streamed answer once, retaining distinct sources and leaving board links separate', () => {
     const turns = collectTurns([
       { role: 'user', text: '比较一下', cite: source },
