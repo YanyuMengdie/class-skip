@@ -1,10 +1,12 @@
 import type { Block, Cite, Message, Room } from './lesson';
 import type { RecallState } from './recallPracticeModel';
+import type { AnimationEntry } from './animation/types';
 
 // Dialogues and drawings are snapshots. Exercises are links so both views use
 // the very same attempt history, flashcard schedule and wrong-answer records.
 type Text = { title: string; text: string };
 export type PageItem =
+  | AnimationEntry
   | ({ id: string; type: 'dialogue'; source: number; refs: Cite[]; original: Text; summary?: Text } & Text)
   | ({ id: string; type: 'note' } & Text)
   | { id: string; type: 'drawing'; snapshot: Block; source?: number }
@@ -111,6 +113,12 @@ export function recallText(page: Paper, board: Block[]) {
     if (item.type === 'drawing') {
       const b = item.snapshot;
       return [b.title, b.text, ...(b.steps?.map(s => s.text) ?? b.rows.map(r => r.join(' | ')))].join('\n');
+    }
+    if (item.type === 'animation') {
+      // Don't pull the animation library (or its drawing code) into a prompt.
+      return item.clip.kind === 'lesson'
+        ? [item.title,...item.clip.lesson.steps.map(s=>s.explain)].join('\n')
+        : [item.title,item.clip.transcript].filter(Boolean).join('\n');
     }
     return item.title + '\n' + item.text;
   });

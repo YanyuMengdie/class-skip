@@ -30,6 +30,11 @@ import {useQuizBank} from './useQuizBank';
 import './study.css';
 import {NotebookView,PaperText,PinButton} from './NotebookView';
 import {RecallPractice} from './RecallPractice';
+import {Clapperboard} from 'lucide-react';
+import {animateAnswer,asksForAnimation} from './animation/requests';
+import type {AnimationRoute} from './animation/types';
+
+const AnimationStudio=React.lazy(()=>import('./animation/AnimationStudio'));
 
 type Props={owner:string;files:CloudSession[];language:string;back:()=>void};
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -72,7 +77,8 @@ export default function Classroom({owner,files,language,back}:Props){
   const store=useMemo(()=>classroomStore(owner),[owner]);
   const [rooms,setRooms]=useState<Room[]>([]);
   const [room,setRoom]=useState<Room>(emptyRoom);
-  const [surface,setSurface]=useState<'paper'|'archive'|'recall'>('paper');
+  const [surface,setSurface]=useState<'paper'|'archive'|'recall'|'animation'>('paper');
+  const [animation,setAnimation]=useState<AnimationRoute>({kind:'demo',id:'bio'});
   const [anchor,setAnchor]=useState<{id:string}>();
   const book=useMemo(()=>notebookOf(room),[room.notebook,room.id]);
   const paper=activePage(book);
@@ -150,6 +156,12 @@ export default function Classroom({owner,files,language,back}:Props){
   function pinControl(item:PageItem){
     return <PinButton saved={saved.has(item.id)} onClick={()=>pin(item)}/>;
   }
+  function animate(route:AnimationRoute){
+    if(paused)freeze(false);
+    setNote(false);setSolo(undefined);setAnimation(route);setSurface('animation');
+    if(!board)showPane('board');
+    setPanel(false);
+  }
   function showPane(p:Pane){
     setMax(undefined);setMobile(p);setPanel(false);
     if(!compact)setRoom(r=>withPane(r,p));
@@ -170,6 +182,7 @@ export default function Classroom({owner,files,language,back}:Props){
     showPane('reader');setLookup({q});
   }
   function switchRoom(next:Room){
+    setAnimation({kind:'demo',id:'bio'});
     setSurface('paper');setAnchor(undefined);
     next=migrate(next);setSetup(undefined);setSolo(undefined);
     setSeek(undefined);
@@ -209,7 +222,7 @@ export default function Classroom({owner,files,language,back}:Props){
       else if(library)setLibrary(false);
       else if(note)setNote(false);
       else if(panel)setPanel(false);
-      else if(surface==='recall')setSurface('paper');
+      else if(surface==='recall'||surface==='animation')setSurface('paper');
       else if(max)setMax(undefined);
       else setMobile('talk');
     }
@@ -371,6 +384,12 @@ export default function Classroom({owner,files,language,back}:Props){
     const work=example||chosen?.action==='quiz'?undefined:spec??studyIntent(request);
     setProgress('');
     if(!request||!ready||upload)return;
+    if(!example&&!busy&&!work&&!region&&!handout&&asksForAnimation(request)){
+      const refer=/这个|这段|刚才|上面|上一条|this|that/i.test(request)?[...turns.values()].at(-1):undefined;
+      const route=animateAnswer(refer);
+      if(route.kind==='create')animate({...route,request});
+      return;
+    }
     if(!example&&room.docs.length&&!enabled.length){setError('请在资料栏勾选至少一份 PDF。');setPanel(true);return;}
     if(region&&!enabled.some(doc=>doc.id===region.doc)){setError('请勾选截图所在的讲义后再发送。');setPanel(true);return;}
     if(handout&&!enabled.some(doc=>doc.id===handout.doc)){setError('请勾选这条讲解所在的讲义后再发送。');setPanel(true);return;}
@@ -416,7 +435,7 @@ export default function Classroom({owner,files,language,back}:Props){
         if(ctl.signal.aborted)return;
         if(work.task==='quiz'||work.task==='flashcard'){
           setSolo(apply(next).focus);
-          if(surface==='recall')setSurface('paper');
+          if(surface==='recall'||surface==='animation')setSurface('paper');
         }
         setRoom(prev=>prev.id===start.id?apply(prev):prev);
         if(narrow())setMobile('board');
@@ -571,6 +590,7 @@ export default function Classroom({owner,files,language,back}:Props){
                 <button disabled={blocked} onClick={()=>void send('先考我一道应用选择题，等我回答后再讲。')}><Check size={16}/>先考我</button>
               </>}
               <button disabled={blocked} onClick={()=>void send('示例课 · 共情和慈悲',true)}><Play size={15}/>体验示例课</button>
+              <button onClick={()=>animate({kind:'demo',id:'bio'})}><Clapperboard size={15}/>动画讲解</button>
             </div>
             <small>示例使用本地预设内容，另开一间课堂</small>
           </div>:room.messages.map((m,i)=><div key={room.id+i} data-message={i} className={'cr-line '+m.role}>
@@ -579,7 +599,9 @@ export default function Classroom({owner,files,language,back}:Props){
             :m.block?<><button onClick={()=>{show(m.block!);if(blocks.get(m.block!)?.study)setSolo(m.block);}} disabled={!blocks.has(m.block)}><Presentation size={16}/>{m.text}<ChevronRight size={15}/></button>
               {blocks.has(m.block)&&pinControl(fromBoard(blocks.get(m.block)!,i))}</>
               :m.role==='teacher'?<><PaperText text={m.text}/><SourceLink cite={m.cite} refs={m.refs} open={openSource}/></>:<>{m.text}<SourceLink cite={m.cite} open={openSource}/></>}
-            {turns.has(i)&&(!busy||i<lastQuestion)&&<div>{pinControl(turns.get(i)!)}</div>}
+            {turns.has(i)&&(!busy||i<lastQuestion)&&<div>{pinControl(turns.get(i)!)}
+              <button className="nb-pin" onClick={()=>animate(animateAnswer(turns.get(i)))}><Clapperboard size={14}/>动画讲解</button>
+            </div>}
           </div>)}
           {busy&&<div className="cr-pulse">{paused?<button onClick={()=>freeze(false)}>板书已暂停，点此继续</button>:progress||'正在讲解，可以随时打断…'}</div>}
           {busy&&preview&&<aside className="cr-preview">
@@ -624,7 +646,7 @@ export default function Classroom({owner,files,language,back}:Props){
         </div>
         </>}
         board={<>
-        {(surface!=='recall'||exercise)&&<div className="cr-tools nb-toolbar">
+        {((surface!=='recall'&&surface!=='animation')||exercise)&&<div className="cr-tools nb-toolbar">
           {exercise?<><button style={{marginRight:'auto'}} onClick={()=>setSolo(undefined)}><ArrowLeft size={15}/>{surface==='paper'?'返回讲义':'返回白板'}</button>
             {pinControl(fromBoard(exercise,room.messages.findIndex(m=>m.block===exercise.id)))}</>:<>
           <label className="nb-views"><NotebookPen size={15}/>
@@ -637,6 +659,7 @@ export default function Classroom({owner,files,language,back}:Props){
             <button title="添加便签" onClick={()=>setNote(!note)}><PenLine size={16}/></button>
             <button title="撤销白板修改" disabled={!canUndo||busy} onClick={restore}><RotateCcw size={16}/></button>
           </>}
+          <button className="nb-animate" onClick={()=>animate(animation)}><Clapperboard size={15}/>动画讲解</button>
           <button className="nb-recall" onClick={()=>{if(paused)freeze(false);setNote(false);setSurface('recall');}}><Network size={15}/>自己回忆</button>
           </>}
           <button title="收起白板" onClick={()=>closePane('board')}><X size={16}/></button>
@@ -653,12 +676,26 @@ export default function Classroom({owner,files,language,back}:Props){
         </form>}
         {busy&&progress&&!visible('talk')&&<div className="cr-study-wait">{progress}<button onClick={stop}>停止</button></div>}
         {exercise?<div className={'cr-pages cr-solo'+(exercise.kind==='table'?' cr-solo-table':'')}><Card key={exercise.id} b={exercise} active update={update} ask={ask} open={openSource}/></div>
+          :surface==='animation'?<React.Suspense fallback={<div className="cr-empty">正在打开动画讲解…</div>}>
+            <AnimationStudio key={room.id+'/'+paper.id} room={room} route={animation} language={language}
+              read={store.read} notes={recallText(paper,room.board)} saved={saved} pin={pin}
+              change={setAnimation} open={openSource} close={()=>setSurface('paper')}
+              created={(entry,request)=>{
+                setAnimation({kind:'view',entry});
+                if(request)setRoom(r=>r.draft.trim()===request?{...r,draft:''}:r);
+              }}
+              ask={text=>{
+                showPane('talk');removeNote();setSelection(undefined);
+                setRoom(r=>({...r,draft:text+(r.draft?'\n'+r.draft:'')}));
+                setTimeout(()=>input.current?.focus(),60);
+              }}/>
+          </React.Suspense>
           :surface==='recall'?<RecallPractice key={room.id+'/'+paper.id} room={room} pageId={paper.id}
             language={language} read={store.read} notes={recallText(paper,room.board)} state={paper.recall}
             save={recall=>changeBook(b=>editPage(b,paper.id,p=>({...p,recall})))}
             open={openSource} close={()=>setSurface('paper')}/>
           :surface==='paper'?<NotebookView key={room.id} room={room} change={changeBook} trace={trace} anchor={anchor}
-            language={language} open={openSource} show={setSolo}/>
+            language={language} open={openSource} show={setSolo} play={entry=>animate({kind:'view',entry})}/>
           :room.view==='atlas'?<Atlas room={room} reveal={reveal} update={update} open={openSource} ask={ask}
             change={(edit,silent)=>{if(!silent)remember(room);setRoom(edit);}} onAction={action}/>
           :selected&&room.view==='ink'?<>

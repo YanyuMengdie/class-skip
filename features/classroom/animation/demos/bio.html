@@ -1,0 +1,159 @@
+<div id="tutor-bio">
+  <style>
+    #tutor-bio{
+      --paper:var(--scene-paper);--ink:var(--scene-ink);
+      --pre:color-mix(in srgb,var(--scene-green) 59%,var(--scene-blue));
+      --post:color-mix(in srgb,var(--scene-orange) 77%,var(--scene-red));
+      --blueion:color-mix(in srgb,var(--scene-blue) 84%,var(--scene-green));
+      --nt:color-mix(in srgb,var(--scene-red) 78%,var(--scene-orange));
+      --channel:color-mix(in srgb,var(--scene-purple) 79%,var(--scene-blue));
+      --sodium:color-mix(in srgb,var(--scene-yellow) 48%,var(--scene-orange));
+      --outline:color-mix(in srgb,var(--ink) 57%,var(--paper));
+      --deep:color-mix(in srgb,var(--pre) 78%,var(--ink));
+      --bronze:color-mix(in srgb,var(--post) 70%,var(--ink));
+      --light:color-mix(in srgb,var(--paper) 95%,var(--scene-blue));
+      --space:14px;
+      container-type:inline-size
+    }
+    #tutor-bio .nbstage{position:relative;max-width:672px;margin-inline:auto}
+    #tutor-bio .nbimage{display:block;width:100%}
+    #tutor-bio .nbtag{position:absolute;transform:translateY(-50%);white-space:nowrap;color:var(--scene-ink);pointer-events:none;font-weight:500;text-shadow:0 0 3px var(--paper),0 0 4px var(--paper),0 0 6px var(--paper)}
+    #tutor-bio .nbtag.r{right:0}
+    #tutor-bio .nbtag.l{left:0}
+    #tutor-bio .nbleads{stroke:var(--outline);stroke-width:1.15;stroke-linejoin:round;stroke-linecap:round;fill:none}
+    #tutor-bio .nbleads path{vector-effect:non-scaling-stroke}
+    #tutor-bio .nbtag.l{padding-right:calc(var(--space)*.35);background:linear-gradient(to right,var(--paper) 87%,transparent)}
+    #tutor-bio .nbtag.r{padding-left:calc(var(--space)*.35);background:linear-gradient(to left,var(--paper) 87%,transparent)}
+  </style>
+  <div class="nbstage">
+    <svg class="nbimage" viewBox="0 0 720 405" role="img" aria-label="兴奋性化学突触剖面。上方是突触前末梢，下方是突触后细胞。">
+      <defs>
+        <linearGradient id="nb-pre-bg" x1="0" y1="0" x2=".2" y2="1">
+          <stop stop-color="var(--paper)"/><stop offset=".48" stop-color="color-mix(in srgb,var(--pre) 9%,var(--paper))"/><stop offset="1" stop-color="color-mix(in srgb,var(--pre) 22%,var(--paper))"/>
+        </linearGradient>
+        <linearGradient id="nb-post-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="color-mix(in srgb,var(--post) 21%,var(--paper))"/><stop offset=".8" stop-color="color-mix(in srgb,var(--post) 6%,var(--paper))"/><stop offset="1" stop-color="var(--paper)"/>
+        </linearGradient>
+        <linearGradient id="nb-receptor" x1="0" y1=".35" x2=".98" y2=".63">
+          <stop stop-color="color-mix(in srgb,var(--ink) 26%,var(--channel))"/><stop offset=".32" stop-color="var(--channel)"/><stop offset=".68" stop-color="color-mix(in srgb,var(--paper) 35%,var(--channel))"/><stop offset="1" stop-color="var(--channel)"/>
+        </linearGradient>
+        <linearGradient id="nb-gate">
+          <stop stop-color="color-mix(in srgb,var(--ink) 31%,var(--blueion))"/><stop offset=".54" stop-color="color-mix(in srgb,var(--paper) 42%,var(--blueion))"/><stop offset="1" stop-color="var(--blueion)"/>
+        </linearGradient>
+        <radialGradient id="nb-vesbg" cx=".35" cy=".32" r=".72">
+          <stop stop-color="var(--paper)"/><stop offset=".68" stop-color="var(--light)"/><stop offset="1" stop-color="color-mix(in srgb,var(--pre) 35%,var(--paper))"/>
+        </radialGradient>
+        <radialGradient id="nb-ca" cx=".34" cy=".24" r=".76">
+          <stop stop-color="color-mix(in srgb,var(--paper) 79%,var(--blueion))"/><stop offset=".57" stop-color="var(--blueion)"/><stop offset="1" stop-color="color-mix(in srgb,var(--ink) 25%,var(--blueion))"/>
+        </radialGradient>
+        <radialGradient id="nb-na" cx=".32" cy=".25" r=".76">
+          <stop stop-color="var(--paper)"/><stop offset=".7" stop-color="var(--sodium)"/><stop offset="1" stop-color="var(--bronze)"/>
+        </radialGradient>
+        <linearGradient id="nb-ruby" x1=".24" y1="0" x2=".9" y2="1">
+          <stop stop-color="color-mix(in srgb,var(--paper) 39%,var(--nt))"/><stop offset=".55" stop-color="var(--nt)"/><stop offset="1" stop-color="color-mix(in srgb,var(--ink) 32%,var(--nt))"/>
+        </linearGradient>
+        <g id="nb-tr">
+          <path d="M-5 1L-1-5Q1-7 3-3L6 2Q7 5 3 5L-4 5Q-8 4-5 1" fill="url(#nb-ruby)" stroke="color-mix(in srgb,var(--nt) 80%,var(--ink))" stroke-width=".85"/>
+          <path d="M-3 1L0-3" fill="none" stroke="var(--paper)" stroke-width="1.3" stroke-linecap="round" opacity=".57"/>
+        </g>
+        <g id="nb-v">
+          <circle r="32" fill="url(#nb-vesbg)" stroke="var(--deep)" stroke-width="1.2"/>
+          <circle r="29.2" fill="none" stroke="var(--pre)" stroke-width="5" opacity=".38"/>
+          <circle r="31.5" fill="none" stroke="var(--pre)" stroke-width="3.4" stroke-dasharray=".15 5.06" stroke-linecap="round"/>
+          <circle r="26.4" fill="none" stroke="var(--deep)" stroke-width="2.8" stroke-dasharray=".12 4.25" stroke-linecap="round"/>
+          <use href="#nb-tr" transform="translate(1 -16) rotate(-33) scale(.83)"/>
+          <use href="#nb-tr" transform="translate(-14 -8) rotate(38) scale(.88)"/>
+          <use href="#nb-tr" transform="translate(14 -6) rotate(137) scale(.93)"/>
+          <use href="#nb-tr" transform="translate(0 0) rotate(16)"/>
+          <use href="#nb-tr" transform="translate(-13 7) rotate(-10) scale(.94)"/>
+          <use href="#nb-tr" transform="translate(1 16) rotate(70) scale(.82)"/>
+          <use href="#nb-tr" transform="translate(14 9) rotate(42) scale(.83)"/>
+        </g>
+        <g id="nb-half" stroke="color-mix(in srgb,var(--channel) 64%,var(--ink))" stroke-width="1.4" stroke-linejoin="round">
+          <path d="M-12-16Q-42-18-35-37C-30-51-44-52-37-63Q-32-70-26-61C-22-54-14-55-12-65C-3-68 2-53-5-47Q-11-39-5-27L-5-10L0 8L-4 25Q-12 31-17 19L-21 4Z" fill="url(#nb-receptor)"/>
+          <path d="M-9-12C-18-26-40-24-40-39C-45-35-42-26-31-21Q-24-17-27 1C-29 16-22 21-16 14Z" fill="url(#nb-receptor)"/>
+          <path d="M-29-52Q-27-46-18-47M-15-34Q-8-27-11-17L-9 7" stroke="var(--paper)" stroke-opacity=".62" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+        </g>
+        <g id="nb-pair"><use href="#nb-half"/><use href="#nb-half" transform="scale(-1 1)"/></g>
+        <g id="nb-pore" stroke="color-mix(in srgb,var(--ink) 35%,var(--blueion))" stroke-width="1.35">
+          <path d="M-6-21Q-8-32-19-29C-31-18-17-14-23-3Q-29 8-23 20Q-19 26-11 23L-3 12L0 2Q-6-12-6-21Z" fill="url(#nb-gate)"/>
+          <path d="M-21-13Q-31-19-32-9V7Q-34 17-23 15L-18 3Z" fill="url(#nb-gate)"/>
+          <path d="M-13-20L-9-2L-14 12" stroke="var(--paper)" stroke-opacity=".64" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+        </g>
+        <marker id="nb-emerald" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7L1.3 3.5Z" fill="var(--deep)"/></marker>
+        <marker id="nb-in" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="var(--blueion)"/></marker>
+        <marker id="nb-down" markerWidth="5" markerHeight="5" refX="4.4" refY="2.5" orient="auto"><path d="M0 0L5 2.5L0 5Z" fill="var(--bronze)"/></marker>
+        <g id="nb-standby">
+          <circle r="6.6" fill="url(#nb-ca)"/>
+          <path d="M-3 0H3M0-3V3" stroke="var(--paper)" stroke-width="1.25" stroke-linecap="round"/>
+        </g>
+        <radialGradient id="nb-bloom">
+          <stop stop-color="var(--scene-yellow)" stop-opacity=".85"/>
+          <stop offset=".36" stop-color="var(--scene-yellow)" stop-opacity=".42"/>
+          <stop offset="1" stop-color="var(--scene-yellow)" stop-opacity="0"/>
+        </radialGradient>
+        <clipPath id="nb-field"><rect width="720" height="405"/></clipPath>
+      </defs>
+      <g clip-path="url(#nb-field)">
+       <g id="nb-camera">
+        <path id="nb-front" fill="url(#nb-pre-bg)" stroke="var(--pre)" stroke-width="11"/>
+        <path id="nb-back" d="M109 422 C142 337 203 307 267 305 C310 303 409 302 457 305 C526 306 584 350 613 422" fill="url(#nb-post-bg)" stroke="var(--post)" stroke-width="11"/>
+        <g id="nb-lipids"/>
+        <g id="nb-lower"/>
+        <g id="nb-detail">
+        <g transform="translate(487 102) rotate(17) scale(.88)">
+          <path d="M-68-2C-66-31-27-26-8-25C14-23 29-31 49-22C77-9 62 26 40 26C14 26 6 17-17 21C-44 26-70 25-68-2Z" fill="color-mix(in srgb,var(--post) 28%,var(--paper))" stroke="var(--bronze)" stroke-width="2.1"/>
+          <path d="M-60-5Q-57-17-47-15L-44-1Q-40 4-38-5L-37-17Q-33-21-28-17L-20 8Q-16 11-16 5L-20-16L-7-15L-3-4Q0 0 2-4L2-15L13-16L14 11Q17 15 20 11L23-16L35-18L32-4Q36 7 39-3L45-15C60-14 59 14 42 16L32 14L33 4Q29-2 27 6L25 15L7 12L5 5Q3 0 1 5L0 12L-9 12L-10 1Q-13-2-13 5L-12 13L-28 15L-32 5Q-36 1-37 6L-35 16C-56 19-62 7-60-5Z" fill="color-mix(in srgb,var(--post) 54%,var(--paper))" stroke="var(--bronze)" stroke-width="1.8" stroke-linejoin="round"/>
+        </g>
+        <use href="#nb-v" transform="translate(175 113) scale(.84) rotate(-18)"/>
+        <use href="#nb-v" transform="translate(353 62) scale(.69) rotate(22)"/>
+        <use href="#nb-v" transform="translate(284 85) scale(.9) rotate(-40)"/>
+        <use href="#nb-v" transform="translate(430 144) scale(.86) rotate(-13)"/>
+        <g fill="var(--pre)" opacity=".28">
+          <ellipse cx="203" cy="157" rx="5" ry="2" transform="rotate(30 203 157)"/>
+          <circle cx="309" cy="32" r="3"/><circle cx="335" cy="92" r="2.7"/><circle cx="397" cy="74" r="4"/>
+          <circle cx="385" cy="50" r="2.5"/><circle cx="477" cy="150" r="3"/><circle cx="502" cy="143" r="2.5"/>
+        </g>
+        </g>
+        <g id="nb-electric" fill="none" stroke="var(--deep)" stroke-linecap="round">
+          <path id="nb-axon" d="M224 4C222 47 196 58 214 99Q222 116 255 151" stroke-width="2.4" marker-end="url(#nb-emerald)" opacity=".5"/>
+          <path id="nb-wave" d="M224 4C222 47 196 58 214 99Q222 116 255 151" stroke-width="5" pathLength="100"/>
+          <circle id="nb-glow" r="40" fill="url(#nb-bloom)" stroke="none"/>
+          <path d="M193 74H210L216 45L223 88L229 74H239" stroke-width="10" stroke="var(--paper)" stroke-linejoin="round"/>
+          <path d="M193 74H210L216 45L223 88L229 74H239" stroke-width="3.3" stroke-linejoin="round"/>
+        </g>
+        <g transform="translate(268 187)">
+          <rect x="-16" y="-10" width="32" height="20" fill="var(--light)"/>
+          <use href="#nb-pore" id="nb-pore-l"/><use href="#nb-pore" id="nb-pore-r" transform="scale(-1 1)"/>
+        </g>
+        <g id="nb-ionpath">
+          <path d="M268 219V159Q268 139 313 141" stroke="var(--blueion)" stroke-width="2.2" fill="none" marker-end="url(#nb-in)"/>
+        </g>
+        <g id="nb-calciums"/>
+        <g id="nb-vesicle">
+          <circle r="36" fill="url(#nb-vesbg)" stroke="var(--pre)" stroke-width="9"/>
+          <circle r="40" fill="none" stroke="var(--deep)" stroke-width="4" stroke-linecap="round" stroke-dasharray=".2 5.65"/>
+          <circle r="32.5" fill="none" stroke="var(--deep)" stroke-width="3.8" stroke-linecap="round" stroke-dasharray=".2 5.34"/>
+        </g>
+        <path d="M222 327Q293 312 480 323" stroke="var(--bronze)" opacity=".22" stroke-width="8" stroke-linecap="round" fill="none"/>
+        <use href="#nb-pair" transform="translate(222 311) rotate(-9) scale(.66)"/>
+        <use href="#nb-pair" transform="translate(491 309) rotate(10) scale(.72)"/>
+        <g transform="translate(360 303)">
+          <rect x="-16" y="-9" width="32" height="19" fill="var(--light)"/>
+          <use href="#nb-half" id="nb-half-l"/>
+          <use href="#nb-half" id="nb-half-r" transform="scale(-1 1)"/>
+        </g>
+        <g id="nb-release"/>
+        <g id="nb-current">
+          <path id="nb-downline" d="M360 277V372" fill="none" stroke="var(--bronze)" stroke-width="2.1" marker-end="url(#nb-down)"/>
+          <g id="nb-naions"/>
+          <path id="nb-potential" d="M250 366H272Q282 366 293 353T317 360Q322 366 335 366" fill="none" stroke="var(--bronze)" stroke-linecap="round" stroke-width="2.6" pathLength="100"/>
+        </g>
+        <path id="nb-bracket" d="M199 208H187V281H199" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linecap="round"/>
+        <ellipse id="nb-ring" cx="0" cy="0" stroke="var(--deep)" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" fill="none" pathLength="100"/>
+       </g>
+       <g class="nbleads" id="nb-arrows"/>
+      </g>
+    </svg>
+  </div>
+</div>

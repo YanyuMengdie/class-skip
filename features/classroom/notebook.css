@@ -12,6 +12,16 @@
 }
 .cr-root .nb-toolbar{gap:5px;padding:7px 10px;min-height:46px}
 .cr-root .nb-toolbar .nb-recall{color:var(--green);background:#e9f1e7}
+.cr-root .nb-animation-link{width:100%;justify-content:flex-start;gap:12px;padding:12px 15px;background:#edf3ea;color:var(--green);text-align:left;overflow-wrap:anywhere}
+.nb-animation-link small{display:block;font-weight:400;margin-top:2px}
+.cr-root .nb-animate{color:var(--green);background:#f8f1df}
+@container(max-width:405px){
+  .cr-root .nb-toolbar{padding-inline:5px;gap:2px}
+  .cr-root .nb-toolbar .nb-views{min-width:0;flex:1;max-width:none}
+  .cr-root .nb-toolbar .nb-views select{padding-inline:0}
+  .cr-root .nb-toolbar .nb-views svg,.cr-root .nb-toolbar .nb-animate svg,.cr-root .nb-toolbar .nb-recall svg{display:none}
+  .cr-root .nb-toolbar button{font-size:12px;padding-inline:5px}
+}
 .nb-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;container-type:inline-size;overflow-wrap:anywhere;padding-bottom:10vh;
   background:radial-gradient(#d5dacd .8px,transparent 1px) 0 0/17px 17px,#f3f4ec}
 .nb-pagebar,.nb-inline,.nb-kicker,.nb-grid aside label span,.nb-practice>div{display:flex;align-items:center;gap:4px;flex-wrap:wrap}

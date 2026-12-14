@@ -1,0 +1,79 @@
+<div id="tutor-math">
+  <style>
+    #tutor-math{--tm-sec:var(--scene-orange);--tm-tan:var(--scene-green);--tm-ink:var(--scene-ink);--tm-ground:var(--scene-paper);--tm-grid:color-mix(in srgb,var(--scene-ink) 9%,transparent);--tm-gray:color-mix(in srgb,var(--scene-ink) 40%,var(--scene-paper));--tm-soft:color-mix(in srgb,var(--scene-green) 6%,var(--scene-paper));max-width:790px;margin-inline:auto}
+    #tutor-math .tm-graph{display:block;width:100%;user-select:none;touch-action:pan-y;overflow:visible}
+    #tutor-math .tm-graph text{fill:var(--tm-ink);stroke:var(--tm-ground);stroke-width:4;paint-order:stroke;stroke-linejoin:round;pointer-events:none}
+    #tutor-math .tm-graph .tm-label{fill:var(--scene-muted)}
+    #tutor-math .tm-read{display:flex;align-items:center;gap:calc(.4 * 14px);flex-wrap:wrap;justify-content:space-between}
+    #tutor-math .tm-read span{display:inline-flex;align-items:center;gap:calc(.4 * 14px)}
+    #tutor-math .tm-read b{font-weight:500}
+    #tutor-math .tm-swatch{width:1.3em;border-top:3px solid var(--tm-sec)}
+    #tutor-math .tm-tangent{border-top:3px dashed var(--tm-tan)}
+    #tutor-math .tm-drag{cursor:grab;touch-action:none}
+    #tutor-math .tm-drag:active{cursor:grabbing}
+    #tutor-math .tm-range{display:flex;align-items:center;gap:calc(.7 * 14px);margin-top:calc(.4 * 14px)}
+    #tutor-math .tm-control{flex:1;display:grid;min-width:0}
+    #tutor-math .tm-range label{white-space:nowrap}
+  </style>
+  <svg class="tm-graph digits" role="img" height="262" aria-label="抛物线上的上坡路和 A 点的放大图。">
+    <defs>
+      <clipPath id="tm-world"><rect id="tm-bounds"/></clipPath>
+      <clipPath id="tm-lens"><circle id="tm-glass"/></clipPath>
+      <linearGradient id="tm-light" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="var(--tm-tan)" stop-opacity=".15"/><stop offset="1" stop-color="var(--tm-tan)" stop-opacity=".02"/>
+      </linearGradient>
+    </defs>
+    <path id="tm-link" fill="var(--tm-tan)" fill-opacity=".045" stroke="var(--tm-gray)" stroke-width=".8" stroke-dasharray="3 5"/>
+    <g class="annotation" id="tm-grid"></g>
+    <g clip-path="url(#tm-world)">
+      <path id="tm-hill" fill="url(#tm-light)"/>
+      <path id="tm-curve" fill="none" stroke="var(--tm-ink)" stroke-width="2.5"/>
+      <path id="tm-trace" fill="none" stroke="var(--tm-tan)" stroke-width="4.2" stroke-linecap="round"/>
+      <path id="tm-tri" fill="var(--tm-sec)" fill-opacity=".14"/>
+      <path id="tm-legs" stroke="var(--tm-sec)" stroke-width="1.9" fill="none"/>
+      <path id="tm-arrows" fill="none" stroke="var(--tm-sec)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      <path id="tm-chord" fill="none" stroke="var(--tm-sec)" stroke-width="2.8" stroke-linecap="round"/>
+      <path id="tm-tan" fill="none" stroke="var(--tm-tan)" stroke-dasharray="8 5" stroke-width="3"/>
+    </g>
+    <circle id="tm-scope" fill="var(--tm-tan)" fill-opacity=".05" stroke="var(--tm-tan)" stroke-width="1.5" stroke-dasharray="3 4"/>
+    <circle id="tm-a" r="5.5" fill="var(--tm-ink)" stroke="var(--tm-ground)" stroke-width="2"/>
+    <text id="tm-a-label" font-weight="500">A</text>
+    <text id="tm-b-label" font-weight="500">B</text>
+    <text id="tm-run" class="annotation" text-anchor="middle">横移 1</text>
+    <text id="tm-lift" class="annotation">升高 3</text>
+    <circle id="tm-rim" fill="var(--tm-soft)" stroke="var(--tm-tan)" stroke-width="1.5"/>
+    <g clip-path="url(#tm-lens)">
+      <g id="tm-cross" stroke="var(--tm-gray)" stroke-width=".8" stroke-dasharray="2 5"></g>
+      <path id="tm-close" stroke="var(--tm-ink)" stroke-width="2.8" fill="none"/>
+      <path id="tm-mini-sec" stroke="var(--tm-sec)" stroke-width="2.7" fill="none"/>
+      <path id="tm-mini-tan" stroke="var(--tm-tan)" stroke-width="3.7" stroke-dasharray="8 5" fill="none"/>
+      <circle id="tm-mini-a" fill="var(--tm-ink)" stroke="var(--tm-ground)" stroke-width="2" r="5"/>
+      <text id="tm-mini-label">A</text>
+      <circle id="tm-mini-b" fill="var(--tm-sec)" stroke="var(--tm-ground)" stroke-width="2" r="6"/>
+      <text id="tm-mini-tag">B</text>
+    </g>
+    <text id="tm-magnify" class="annotation" text-anchor="middle"></text>
+    <g id="tm-bike" stroke="var(--tm-ink)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" fill="none" pointer-events="none">
+      <circle cx="-10" cy="-7" r="6.5"/><circle cx="10" cy="-7" r="6.5"/>
+      <path d="M-10-7H0L5-18H-5ZM0-7L-6-21M10-7L4-22H8" stroke="var(--tm-tan)" stroke-width="2"/>
+      <path d="M-8-20H-4M-5-22L2-17L-1-8" stroke-width="3.5"/>
+      <path d="M-5-23L0-30" stroke="var(--tm-sec)" stroke-width="7"/>
+      <path d="M1-29L4-24L8-22" stroke-width="2.6"/>
+      <circle cx="4" cy="-35" r="4" fill="var(--tm-ground)"/>
+      <path d="M-1-36Q2-44 9-37L10-35Z" fill="var(--tm-tan)"/>
+    </g>
+    <g id="tm-handle" class="tm-drag">
+      <circle r="24" fill="transparent"/>
+      <circle r="14" fill="var(--tm-sec)" fill-opacity=".15"/>
+      <circle id="tm-dot" r="7" fill="var(--tm-sec)" stroke="var(--tm-ground)" stroke-width="2"/>
+    </g>
+  </svg>
+  <div class="tm-read digits">
+    <span><i id="tm-sec-key" class="tm-swatch" aria-hidden="true"></i><b id="tm-reading"></b></span>
+    <span><i id="tm-tan-key" class="tm-swatch tm-tangent" aria-hidden="true" hidden></i><b id="tm-extra"></b></span>
+  </div>
+  <div class="tm-range digits">
+    <label for="tm-selector">横移 h　<span id="tm-gap"></span></label>
+    <div class="tm-control"><input type="range" min="-1" max="1" step=".01" value="1" id="tm-selector" aria-label="拖动 B，改变相对 A 的水平位移"></div>
+  </div>
+</div>

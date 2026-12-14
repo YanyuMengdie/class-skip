@@ -1,0 +1,63 @@
+<div id="tutor-stats">
+  <style>
+    #tutor-stats{--ms-paper:var(--scene-paper);--ms-ink:var(--scene-ink);--ms-rule:color-mix(in srgb,var(--scene-ink) 25%,transparent);--ms-person:var(--scene-orange);--ms-point:var(--scene-blue);--ms-new:var(--scene-green);--ms-face:color-mix(in srgb,var(--scene-orange) 21%,var(--scene-paper));--ms-hair:color-mix(in srgb,var(--scene-ink) 80%,var(--scene-orange))}
+    #tutor-stats .ms-v{width:100%;display:block;overflow:visible}
+    #tutor-stats .ms-v text{font-family:inherit;fill:var(--scene-ink);font-weight:500}
+    #tutor-stats .ms-v .ms-tick{fill:var(--scene-muted);font-weight:400}
+    #tutor-stats .ms-controls{justify-content:space-between;margin-top:calc(14px*.45)}
+    #tutor-stats .ms-v .ms-strand{fill:none;stroke:var(--ms-person);stroke-width:1.35;stroke-linecap:round;opacity:.47}
+    #tutor-stats .ms-v #ts-callout{fill:color-mix(in srgb,var(--ms-new) 18%,var(--scene-paper))}
+    #tutor-stats .ms-v .ms-halo{fill:var(--ms-person);opacity:.14}
+  </style>
+  <svg class="ms-v digits" role="img" aria-label="模拟抽样实验。学生的分数汇成一组均值，下方每个点代表一次抽样。">
+    <defs>
+      <linearGradient id="ts-aura" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="var(--ms-point)" stop-opacity="0"/>
+        <stop offset="1" stop-color="var(--ms-point)" stop-opacity=".15"/>
+      </linearGradient>
+      <linearGradient id="ts-coat" x1="0" x2="1" y1="0" y2="1">
+        <stop stop-color="var(--ms-person)"/>
+        <stop offset="1" stop-color="color-mix(in srgb,var(--ms-person) 76%,var(--scene-ink))"/>
+      </linearGradient>
+      <g id="ts-student">
+        <path d="M-18 18C-18 2 18 2 18 18Q0 25-18 18Z" fill="url(#ts-coat)"/>
+        <path d="M-7 7L0 15L7 7" fill="var(--ms-paper)"/>
+        <ellipse cy="-5" rx="13.5" ry="14" fill="var(--ms-face)" stroke="var(--ms-hair)" stroke-width="1.5"/>
+        <g fill="var(--ms-hair)"><ellipse cx="-5" cy="-5" rx="1.3" ry="1.9"/><ellipse cx="5" cy="-5" rx="1.3" ry="1.9"/></g>
+        <path d="M-3 1Q0 4 3 1" stroke="var(--ms-hair)" fill="none" stroke-width="1.4" stroke-linecap="round"/>
+        <g fill="var(--scene-red)" opacity=".24"><ellipse cx="-8" cy="-1" rx="3" ry="1.5"/><ellipse cx="8" cy="-1" rx="3" ry="1.5"/></g>
+      </g>
+      <g id="ts-a" fill="var(--ms-hair)"><path d="M-15 9Q-25-29 1-20Q22-20 16 10H7L-7 9Z"/><use href="#ts-student"/><path d="M-14-4Q-17-25 2-20Q16-21 15-6Q3-8 0-14Q-4-8-14-4Z"/><path d="M7-15l5 3" fill="none" stroke="var(--scene-orange)" stroke-linecap="round" stroke-width="2.4"/></g>
+      <g id="ts-b" fill="var(--ms-hair)"><use href="#ts-student"/><path d="M-14-7Q-22-12-13-16Q-13-25-3-21Q3-27 8-20Q20-20 14-9Q8-12 3-10Q-2-8-5-14Q-9-9-14-7Z"/><path d="M-11-7H-3V-4Q-3 1-10-2ZM3-7H11L10-2Q3 1 3-4ZM-3-6H3" fill="none" stroke="var(--ms-hair)" stroke-width="1.3"/></g>
+      <g id="ts-c" fill="var(--ms-hair)"><circle cx="10" cy="-17" r="7"/><use href="#ts-student"/><path d="M-15-4Q-19-24 1-20Q19-20 14-4Q11-7 9-13Q0-7-8-10L-6-13Q-10-8-15-4Z"/></g>
+      <g id="ts-d" fill="var(--ms-hair)"><use href="#ts-student"/><path d="M-14-6Q-21-24-3-20Q11-24 13-14L17-11Q5-7-2-14Q-10-10-14-6Z"/><path d="M-15-10Q-17-24 0-21Q13-21 16-12Q-4-16-15-10Z" fill="var(--ms-point)"/><path d="M-8-13L17-10" stroke="var(--ms-point)" stroke-width="3" stroke-linecap="round"/></g>
+    </defs>
+    <g id="ts-grid" pointer-events="none"></g>
+    <g id="ts-band" pointer-events="none">
+      <rect y="134" height="95" fill="url(#ts-aura)"/>
+      <path stroke="var(--ms-point)" stroke-width="1.7" fill="none"/>
+    </g>
+    <g id="ts-strings" pointer-events="none"></g>
+    <g id="ts-crowd"></g>
+    <path id="ts-trace" stroke="var(--ms-new)" stroke-dasharray="3 4" stroke-width="1.5" fill="none" pointer-events="none"/>
+    <g id="ts-rain"></g>
+    <g id="ts-mean">
+      <rect id="ts-callout" x="-62" y="-14" width="124" height="28" rx="14"/>
+      <text text-anchor="middle" y="5"></text>
+    </g>
+    <text id="ts-count" x="3" y="274"></text>
+    <text id="ts-sd" text-anchor="end" y="274"></text>
+  </svg>
+  <div class="ms-controls controls">
+    <div class="controls" aria-label="每组学生人数" role="group">
+      <span>每组</span>
+      <button type="button" data-n="4" aria-pressed="true">4 人</button>
+      <button type="button" data-n="16" aria-pressed="false">16 人</button>
+      <button type="button" data-n="64" aria-pressed="false">64 人</button>
+    </div>
+    <div class="controls">
+      <button class="primary" type="button" data-add="1">再抽 1 组</button>
+      <button type="button" data-add="100">再抽 100 组</button>
+    </div>
+  </div>
+</div>

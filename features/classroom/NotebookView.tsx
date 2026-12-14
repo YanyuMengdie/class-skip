@@ -7,7 +7,7 @@ import rehypeKatex from 'rehype-katex';
 import {
   ArrowDown, ArrowUp, BookmarkCheck, BookmarkPlus, Check, ChevronDown,
   Eye, EyeOff, FilePlus2, Layers, ListChecks, MessageSquareText, NotebookPen,
-  PencilLine, Plus, Sparkles, Trash2, X,
+  PencilLine, PlayCircle, Plus, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { uid, type Block, type Cite, type Room } from './lesson';
 import {
@@ -17,6 +17,7 @@ import {
 import { Card } from './Board';
 import { SourceLink } from './Sources';
 import { summarizeTurn } from './summarizeTurn';
+import type { AnimationEntry } from './animation/types';
 import './notebook.css';
 
 export const PaperText = React.memo(function PaperText({text}: {text: string}) {
@@ -38,6 +39,7 @@ type Props = {
   trace: (message:number)=>void;
   open: (cite:Cite)=>void;
   show: (id:string)=>void;
+  play: (entry:AnimationEntry)=>void;
   anchor?: {id:string};
 };
 
@@ -103,7 +105,7 @@ function Editor({item, language, update, pageHeading}: Pick<Props,'language'> & 
   </>;
 }
 
-export function NotebookView({room,change,language,trace,open,show,anchor}: Props) {
+export function NotebookView({room,change,language,trace,open,show,play,anchor}: Props) {
   const book = notebookOf(room), page = activePage(book);
   const [retell,setRetell] = useState(false);
   const [rename,setRename] = useState(false);
@@ -149,7 +151,7 @@ export function NotebookView({room,change,language,trace,open,show,anchor}: Prop
     update(p=>pinItem(p,{type:'note',id,title:'',text:''}));
   }
   function remove(item: PageItem) {
-    if(!confirm(item.type==='note'?'删除这一段个人笔记？':'从这页移除？原课堂内容会保留。'))return;
+    if(!confirm(item.type==='note'?'删除这一段个人笔记？':item.type==='animation'?'从这页移除动画讲解？':'从这页移除？原课堂内容会保留。'))return;
     update(p=>({...p,items:p.items.filter(i=>i.id!==item.id)}));
   }
   const prompt = content.find(i=>i.type==='dialogue')?.original.title || page.title;
@@ -181,7 +183,7 @@ export function NotebookView({room,change,language,trace,open,show,anchor}: Prop
           {!page.items.length&&<p className="nb-empty">在课堂回答下点「放进白板」，把值得再看的问答留在这里。{room.board.length?'之前的板书和练习也可以从下方收录。':'也可以直接写笔记。'}</p>}
           {content.map((item,i)=><section data-entry={item.id} key={item.id} className="nb-entry">
             <div className="nb-inline nb-entrybar">
-              <span>{item.type==='note'?'我的笔记':item.type==='drawing'?'课堂板书':'我当时的疑问'}</span>
+              <span>{item.type==='note'?'我的笔记':item.type==='drawing'?'课堂板书':item.type==='animation'?'动画讲解':'我当时的疑问'}</span>
               {'source' in item&&item.source!==undefined&&<button onClick={()=>trace(item.source!)}><MessageSquareText size={13}/>回看对话</button>}
               {content.length>1&&<>
                 <button disabled={!i} title="上移" onClick={()=>update(p=>reorder(p,item.id,-1))}><ArrowUp size={14}/></button>
@@ -189,7 +191,10 @@ export function NotebookView({room,change,language,trace,open,show,anchor}: Prop
               </>}
               <button title="移除这一段" onClick={()=>remove(item)}><Trash2 size={14}/></button>
             </div>
-            {item.type==='drawing'?
+            {item.type==='animation'?
+              <button className="nb-animation-link" onClick={()=>play(item)}><PlayCircle size={21}/>
+                <span>{item.title}<small>{item.clip.kind==='lesson'?item.clip.origin:'内置示范'} · 点击播放</small></span>
+              </button>:item.type==='drawing'?
               <Card b={item.snapshot} excerpt active={false} update={()=>{}} open={open} ask={()=>{}}/> :
               <Editor item={item} pageHeading={page.title} language={language} update={next=>update(p=>({...p,items:p.items.map(other=>item.id===other.id?next:other)}))}/>}
             {item.type==='dialogue'&&<SourceLink refs={item.refs} open={open}/>}

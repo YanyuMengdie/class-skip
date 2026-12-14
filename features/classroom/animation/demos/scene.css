@@ -1,0 +1,47 @@
+/* The classroom uses a warm paper background, including in OS dark mode. */
+:host {
+  --scene-paper: var(--paper, #fffefa);
+  --scene-ink: var(--ink, #203e36);
+  --scene-muted: var(--muted, #667970);
+  --scene-green: #14966a;
+  --scene-blue: #3187cc;
+  --scene-orange: #df7829;
+  --scene-red: #df413b;
+  --scene-purple: #8b65db;
+  --scene-yellow: #f8c531;
+  display: block;
+  width: 100%;
+  color: var(--scene-ink);
+  font: 14px/1.5 system-ui, sans-serif;
+  color-scheme: light;
+  accent-color: var(--green, #245b4e);
+}
+*, *::before, *::after { box-sizing: border-box }
+[hidden] { display: none !important }
+.digits { font-variant-numeric: tabular-nums }
+.annotation { font-size: 12px }
+.controls { display: flex; align-items: center; gap: 7px; flex-wrap: wrap }
+button {
+  font: inherit;
+  font-weight: 550;
+  color: var(--scene-ink);
+  background: var(--scene-paper);
+  border: 1px solid var(--line, #dee4dc);
+  border-radius: 9px;
+  padding: 6px 10px;
+  min-height: 35px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover { background: #edf3eb }
+button[aria-pressed="true"], button.primary {
+  background: var(--green, #245b4e);
+  color: white;
+  border-color: transparent;
+}
+button.primary:hover, button[aria-pressed="true"]:hover { background: #347563 }
+button:focus-visible, input:focus-visible { outline: 2px solid #9b763e; outline-offset: 2px }
+input[type="range"] { width: 100%; min-width: 0; margin: 0; display: block; cursor: pointer }
+@media (pointer: coarse) {
+  button, input[type="range"] { min-height: 44px }
+}

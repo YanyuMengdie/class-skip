@@ -1,4 +1,5 @@
 import {recallInstruction} from './classroomRecall.js';
+import {animationInstruction} from './classroomAnimation.js';
 
 // Keep the learning task separate from a normal classroom turn. A practice
 // request must produce data, never an introductory message or a fake score.
@@ -36,6 +37,7 @@ export function studyInstruction(raw:unknown){
   if(!raw||typeof raw!=='object')return;
   const s=raw as Record<string,unknown>,task=s.task;
   if(task==='recall')return recallInstruction(s.stage);
+  if(task==='animation')return animationInstruction;
   if(typeof task!=='string'||!Object.hasOwn(policies,task))return;
   const k=task as keyof typeof policies;
   const count=k==='quiz'&&Array.isArray(s.kinds)?s.kinds.length:k==='flashcard'?Number(s.count):1;

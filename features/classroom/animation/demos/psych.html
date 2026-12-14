@@ -1,0 +1,164 @@
+<div id="tutor-psych">
+  <style>
+    #tutor-psych{--ps-paper:var(--scene-paper);--ps-hair:color-mix(in srgb,var(--scene-ink) 81%,var(--scene-orange));--ps-face:color-mix(in srgb,var(--scene-orange) 23%,var(--scene-paper));--ps-edge:color-mix(in srgb,var(--scene-ink) 69%,var(--scene-paper));--ps-soft:color-mix(in srgb,var(--scene-ink) 32%,var(--scene-paper));--ps-mint:color-mix(in srgb,var(--scene-green) 23%,var(--scene-paper));--ps-leaf:color-mix(in srgb,var(--scene-green) 71%,var(--scene-ink));--ps-honey:color-mix(in srgb,var(--scene-orange) 28%,var(--scene-paper));--ps-toast:color-mix(in srgb,var(--scene-orange) 75%,var(--scene-ink));--ps-floor:color-mix(in srgb,var(--scene-ink) 7%,var(--scene-paper));max-width:663px;margin-inline:auto}
+    #tutor-psych .ps-scene{display:block;width:100%;stroke-linecap:round;stroke-linejoin:round}
+    #tutor-psych .ps-keys{display:grid;grid-template-columns:26% 23% 25% 26%;text-align:center}
+    #tutor-psych .ps-choice{margin-top:calc(.55 * 14px);display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:calc(.5 * 14px)}
+    #tutor-psych .ps-boy{--ps-coat:var(--ps-honey);--ps-seam:var(--ps-toast)}
+    #tutor-psych .ps-girl{--ps-coat:var(--ps-mint);--ps-seam:var(--ps-leaf)}
+  </style>
+  <svg class="ps-scene" viewBox="0 0 680 301" role="img" aria-label="小禾和阿川看见球在盒子里。虚线圆展示容器内部，云朵里是人物心中的位置。">
+    <defs>
+      <radialGradient id="ps-red" cx=".30" cy=".25" r=".83">
+        <stop stop-color="color-mix(in srgb,var(--scene-red) 58%,var(--scene-paper))"/>
+        <stop offset=".67" stop-color="var(--scene-red)"/>
+        <stop offset="1" stop-color="color-mix(in srgb,var(--scene-red) 73%,var(--scene-ink))"/>
+      </radialGradient>
+      <g id="ps-ball">
+        <circle r="16" fill="url(#ps-red)" stroke="color-mix(in srgb,var(--scene-red) 75%,var(--scene-ink))" stroke-width="1.4"/>
+        <ellipse cx="-5" cy="-6" rx="5" ry="2.5" fill="var(--ps-paper)" transform="rotate(-33 -5 -6)" opacity=".82"/>
+      </g>
+      <g id="ps-base" stroke="var(--ps-leaf)" stroke-width="2.2">
+        <path d="M-53-49H31L53-63V-11L31 3H-47Q-53 3-53-3Z" fill="var(--ps-mint)"/>
+        <path d="M31 3V-49L53-63V-11Z" fill="var(--ps-leaf)" fill-opacity=".36"/>
+        <path d="M-53-49L-31-63H53L31-49Z" fill="var(--ps-leaf)" fill-opacity=".54"/>
+        <path d="M-45-6V-29" fill="none"/>
+      </g>
+      <g id="ps-lid" stroke="var(--ps-leaf)" stroke-width="2.2">
+        <path d="M-56-50L-34-65H55L33-50Z" fill="var(--ps-mint)"/>
+        <path d="M-56-50H33V-39H-56Z" fill="color-mix(in srgb,var(--scene-green) 44%,var(--scene-paper))"/>
+        <path d="M33-50L55-65V-54L33-39Z" fill="var(--ps-leaf)"/>
+        <rect x="-22" y="-43" width="21" height="11" rx="3" fill="var(--ps-paper)"/>
+      </g>
+      <g id="ps-weave" stroke="var(--ps-toast)" stroke-width="2.2">
+        <path d="M-51-45L-41-8Q-39 4 0 4T41-8L51-45Z" fill="var(--ps-honey)"/>
+        <path d="M-47-31Q0-16 47-31M-44-19Q0-4 44-19M0-37V3M-36-37L-29 0M-18-36L-14 3M18-36L14 3M36-37L29 0" fill="none" opacity=".7"/>
+        <ellipse cy="-45" rx="53" ry="13" fill="var(--ps-toast)"/>
+      </g>
+      <g id="ps-top" stroke="var(--ps-toast)" stroke-width="2.2">
+        <path d="M-55-51V-43C-55-28 55-28 55-43V-51" fill="var(--ps-toast)"/>
+        <ellipse cy="-51" rx="55" ry="13" fill="var(--ps-honey)"/>
+        <path d="M-17-52Q0-80 17-52" fill="none" stroke-width="7"/>
+      </g>
+      <g id="ps-box"><use href="#ps-base"/><use href="#ps-lid"/></g>
+      <g id="ps-basket"><use href="#ps-weave"/><use href="#ps-top"/></g>
+      <g id="ps-thought">
+        <path d="M-51 35C-85 32-82 1-66-8C-69-31-48-46-26-39C-11-60 19-57 30-40C54-48 75-31 70-10C93 9 69 39 49 35Q35 48 13 40Q-4 52-27 39Q-43 45-51 35Z" fill="var(--ps-paper)" stroke="var(--ps-soft)" stroke-width="1.9"/>
+      </g>
+      <g id="ps-foot" stroke="var(--ps-edge)" stroke-width="2">
+        <path d="M-8-14H8L11-7Q23-6 21 0H-9Z" fill="var(--ps-paper)"/>
+        <path d="M-7-10H8M-8-3H20" fill="none"/>
+      </g>
+      <g id="ps-actor">
+        <g class="ps-leg">
+          <path fill="none" stroke="var(--ps-edge)" stroke-width="18"/>
+          <use href="#ps-foot"/>
+        </g>
+        <g class="ps-leg">
+          <path fill="none" stroke="var(--ps-edge)" stroke-width="18"/>
+          <use href="#ps-foot"/>
+        </g>
+        <g class="ps-body">
+          <g class="ps-arm">
+            <path fill="none" stroke="var(--ps-seam)" stroke-width="18"/>
+            <path fill="none" stroke="var(--ps-coat)" stroke-width="13"/>
+            <g stroke="var(--ps-hair)" stroke-width="1.7" fill="var(--ps-face)">
+              <path d="M-6-6Q-6-14 1-10Q16-9 9 3Q3 10-6 6Z"/>
+            </g>
+          </g>
+          <path d="M-8-105V-95H9V-105" fill="var(--ps-face)" stroke="var(--ps-hair)" stroke-width="2"/>
+          <path d="M-10-98Q-25-95-25-87L-28-42Q0-37 28-42L23-88Q20-96 10-98Q2-85-10-98Z" fill="var(--ps-coat)" stroke="var(--ps-seam)" stroke-width="2.7"/>
+          <g class="ps-apron">
+            <path d="M-20-93L-18-73H17L15-94L22-90L25-70L29-41Q6-32-30-41L-25-70L-26-88Z" fill="var(--ps-leaf)"/>
+            <path d="M-9-65H9V-56Q0-48-9-56Z" stroke="var(--ps-mint)" stroke-width="1.8" fill="none"/>
+            <g fill="var(--ps-paper)"><circle cx="-16" cy="-72" r="1.9"/><circle cx="17" cy="-72" r="1.9"/></g>
+          </g>
+          <path class="ps-stripes" d="M-23-76H20M-23-65H22M-24-54H24" stroke="var(--ps-toast)" stroke-width="4"/>
+          <g class="ps-arm">
+            <path fill="none" stroke="var(--ps-seam)" stroke-width="18"/>
+            <path fill="none" stroke="var(--ps-coat)" stroke-width="13"/>
+            <g stroke="var(--ps-hair)" stroke-width="1.7" fill="var(--ps-face)">
+              <path d="M-6-6Q-6-14 1-10Q16-9 9 3Q3 10-6 6Z"/>
+            </g>
+          </g>
+          <g class="ps-head">
+            <g class="ps-tail">
+              <path d="M-29-19C-65-18-38 15-62 26Q-17 41-23-1Z" fill="var(--ps-hair)"/>
+              <path d="M-37-15L-45-7L-36 1L-30-14Z" fill="var(--ps-leaf)"/>
+            </g>
+            <g stroke="var(--ps-hair)" fill="var(--ps-face)" stroke-width="2">
+              <path d="M-29-8Q-41-14-37 0Q-35 7-28 6M29-8Q41-14 37 0Q35 7 28 6"/>
+              <path d="M-31-5C-33-31 32-39 31-7L31 3C31 33-29 32-31 3Z"/>
+            </g>
+            <g class="ps-face">
+              <g fill="var(--scene-red)" opacity=".26"><ellipse cx="-18" cy="8" rx="7" ry="3.6"/><ellipse cx="22" cy="8" rx="6" ry="3.6"/></g>
+              <path d="M-3 11Q4 17 10 11M-17-9L-11-10M14-10L20-9" fill="none" stroke="var(--ps-hair)" stroke-width="2.2"/>
+              <path d="M5 0L7 5L4 6" fill="none" stroke="var(--ps-toast)" stroke-width="1.5"/>
+              <g class="ps-eyes">
+                <g fill="var(--ps-paper)" stroke="var(--ps-hair)" stroke-width="1.3">
+                  <ellipse cx="-11" cy="0" rx="5.5" ry="6.3"/><ellipse cx="18" cy="0" rx="5.5" ry="6.3"/>
+                </g>
+                <g class="ps-iris" fill="var(--ps-hair)">
+                  <ellipse cx="-11" cy="0" rx="3.1" ry="4.5"/><ellipse cx="18" cy="0" rx="3.1" ry="4.5"/>
+                </g>
+              </g>
+            </g>
+            <g class="ps-pony">
+              <path d="M-31 3C-47-37-20-48 1-43C20-47 38-29 33-5Q14-10 4-25Q-1-12-24-7L-26 0Z" fill="var(--ps-hair)"/>
+              <path d="M-28-20Q-23-32-10-34" fill="none" stroke="var(--ps-face)" stroke-width="3" opacity=".5"/>
+              <path d="M-24-19L-15-16" fill="none" stroke="var(--ps-mint)" stroke-width="4"/>
+            </g>
+            <g class="ps-curls">
+              <path d="M-32 0Q-51-19-31-32Q-32-51-8-44Q7-55 16-42Q37-47 34-29Q47-15 28-10L20-23Q12-9-3-16L-8-22Q-17-10-26-13L-27-2Z" fill="var(--ps-hair)"/>
+              <path d="M-24-28Q-20-34-12-34" stroke="var(--ps-honey)" stroke-width="3" opacity=".5" fill="none"/>
+            </g>
+          </g>
+        </g>
+      </g>
+    </defs>
+    <ellipse cx="340" cy="284" rx="327" ry="15" fill="var(--ps-floor)"/>
+    <g fill="var(--ps-soft)" opacity=".47">
+      <ellipse cx="253" cy="285" rx="61" ry="6"/><ellipse cx="425" cy="285" rx="56" ry="7"/>
+      <ellipse id="ps-gshade" cy="285" rx="40" ry="5"/><ellipse id="ps-bshade" cy="285" rx="40" ry="5"/>
+    </g>
+    <g id="ps-girl" class="ps-girl"></g>
+    <g id="ps-boy" class="ps-boy"></g>
+    <g id="ps-belief-a">
+      <g stroke="var(--ps-soft)" fill="var(--ps-paper)" stroke-width="1.8"><circle cx="121" cy="109" r="4"/><circle cx="133" cy="98" r="7"/></g>
+      <g transform="translate(190 57)">
+        <use href="#ps-thought"/>
+        <g transform="translate(2 21) scale(.72)">
+          <use id="ps-memory-a" href="#ps-box"/><use href="#ps-ball" transform="translate(-5 -16) scale(.83)"/>
+        </g>
+      </g>
+    </g>
+    <g id="ps-belief-b">
+      <g stroke="var(--ps-soft)" fill="var(--ps-paper)" stroke-width="1.8"><circle cx="559" cy="109" r="4"/><circle cx="547" cy="98" r="7"/></g>
+      <g transform="translate(490 57)">
+        <use href="#ps-thought"/>
+        <g transform="translate(2 21) scale(.72)">
+          <use id="ps-memory-b" href="#ps-box"/><use href="#ps-ball" transform="translate(-5 -16) scale(.83)"/>
+        </g>
+      </g>
+    </g>
+    <g fill="none" stroke-width="2.2" stroke-dasharray="3 8">
+      <path id="ps-look-a" stroke="var(--ps-leaf)"/>
+      <path id="ps-look-b" stroke="var(--ps-toast)"/>
+    </g>
+    <use href="#ps-base" x="257" y="283"/>
+    <use href="#ps-weave" x="425" y="283"/>
+    <use id="ps-box-top" href="#ps-lid"/>
+    <use id="ps-basket-top" href="#ps-top"/>
+    <g id="ps-live">
+      <circle id="ps-hole" r="21" fill="var(--ps-paper)" stroke="var(--ps-edge)" stroke-width="1.8" stroke-dasharray="4 4"/>
+      <use href="#ps-ball"/>
+    </g>
+    <rect id="ps-cut" width="680" height="301" fill="var(--ps-paper)" opacity="0"/>
+  </svg>
+  <div class="ps-keys"><span id="ps-left">小禾</span><span>盒子</span><span>篮子</span><span id="ps-right">阿川</span></div>
+  <div class="ps-choice" role="group" aria-label="切换小禾是否看见了移球过程">
+    <span>移球时</span>
+    <button type="button" id="ps-away" aria-pressed="true">小禾离开</button>
+    <button type="button" id="ps-stay" aria-pressed="false">小禾看见了</button>
+  </div>
+</div>
