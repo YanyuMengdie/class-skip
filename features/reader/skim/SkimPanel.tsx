@@ -14,6 +14,7 @@ import { RecallEntry } from '@/features/reader/recall/RecallPractice';
 import { messageExcerptPages } from '@/features/reader/understanding/messageTopics';
 import { ReadingConversationRail } from './ReadingConversationRail';
 import { PassageDialog, PassageMarkers, explainPassage, findPassageNote, passageNumber, passageSelection } from './PassageNotes';
+import type { PassageExcerpt } from './PassageQuote';
 import type { PassageNote } from '@/types';
 import { ReadingWaitingCat } from './ReadingWaitingCat';
 import { parseReadingResponse, type ReadingMedia } from './readingAids';
@@ -1568,19 +1569,20 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const [passage, setPassage] = useState<ReturnType<typeof passageSelection>>(null);
   type NoteWindow = {
     scope: string; messageId: string; id: string; kind: NonNullable<PassageNote['kind']>;
+    excerpt: PassageExcerpt;
     point: { x: number; y: number }; draft?: PassageNote;
   };
   const [noteWindows, setNoteWindows] = useState<NoteWindow[]>([]);
   const requests = useRef(new globalThis.Map<string, AbortController>());
   const [noteStatus, setNoteStatus] = useState<Record<string, string>>({});
   const english = language === 'en';
-  function showNote(messageId: string, note: PassageNote, x: number, y: number) {
+  function showNote(messageId: string, note: PassageNote, excerpt: PassageExcerpt, x: number, y: number) {
     const kind = note.kind ?? 'explanation';
     const single = mobile || window.innerWidth < 850;
     setNoteWindows(previous => {
       const others = single ? [] : previous.filter(w => w.kind !== kind);
       const left = others.length ? (others[0].point.x > window.innerWidth / 2 - 200 ? 12 : window.innerWidth - 412) : x;
-      return [...others, {scope: understandingScope, messageId, id: note.id, kind,
+      return [...others, {scope: understandingScope, messageId, id: note.id, kind, excerpt,
         draft: note.turns.length ? undefined : note, point: {x: left, y}}];
     });
     setSelectionRect(null);
@@ -1598,13 +1600,13 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     setMessages(previous => previous.map((m, i) => getStableMessageId(m, i) === messageId
       ? { ...m, passageNotes: fn(m.passageNotes ?? []) } : m));
   }
-  async function answerNote(messageId: string, note: PassageNote, context: string) {
+  async function answerNote(messageId: string, note: PassageNote, context: string, excerpt: PassageExcerpt) {
     if (requests.current.has(note.id)) return;
     const controller = new AbortController();
     requests.current.set(note.id, controller);
     setNoteStatus(s => ({ ...s, [note.id]: '' }));
     try {
-      const answer = await explainPassage(note, context, readingModel, controller.signal);
+      const answer = await explainPassage(note, context, readingModel, controller.signal, excerpt);
       if (!controller.signal.aborted) {
         updateNotes(messageId, list => list.map(n => n.id === note.id && n.turns.length === note.turns.length
           ? { ...n, turns: [...n.turns, { role: 'model', text: answer }] } : n));
@@ -1624,7 +1626,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     if (!passage || !selectionRect) return;
     const msg = messages.find((m,i) => getStableMessageId(m,i) === passage.messageId);
     if (!msg) return;
-    const {messageId, ...anchor} = passage;
+    const {messageId, excerpt, ...anchor} = passage;
     const existing = findPassageNote(msg.passageNotes ?? [], anchor, kind);
     const note: PassageNote = existing ?? {
       ...anchor, kind, id: createSkimMessageId(),
@@ -1635,9 +1637,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     // Only the explanation starts automatically. An unsent question stays out of the saved reading.
     if (!existing && kind === 'explanation') {
       updateNotes(messageId, list => [...list, note]);
-      void answerNote(messageId, note, getDisplayedSkimMessageText(msg));
+      void answerNote(messageId, note, getDisplayedSkimMessageText(msg), excerpt);
     }
-    showNote(messageId, note, selectionRect.left, selectionRect.top);
+    showNote(messageId, note, excerpt, selectionRect.left, selectionRect.top);
     window.getSelection()?.removeAllRanges();
   }
 
@@ -3486,10 +3488,10 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                               </ReactMarkdown>}
                             </div>
                             {!!msg.passageNotes?.length && <PassageMarkers notes={msg.passageNotes} variant={explanationState?.activeVariantKey ?? 'original'} english={english}
-                              onOpen={(id, button) => {
+                              onOpen={(id, button, excerpt) => {
                                 const rect = button.getBoundingClientRect();
                                 const note = msg.passageNotes?.find(n => n.id === id);
-                                if (note) showNote(messageId, note, rect.right, rect.top);
+                                if (note) showNote(messageId, note, excerpt, rect.right, rect.top);
                               }}/>}
                             </div>
                             {explanationState && activeExplanationVariant && deferredItems.length > 0 && (
@@ -4012,7 +4014,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         const notes = message?.passageNotes ?? [];
         const note = notes.find(n => n.id === openNote.id) ?? openNote.draft;
         if (!message || !note) return null;
-        return <PassageDialog key={note.id} note={note} number={passageNumber(notes, note)}
+        return <PassageDialog key={note.id} note={note} excerpt={openNote.excerpt} number={passageNumber(notes, note)}
           point={openNote.point} english={english} busy={requests.current.has(note.id)} error={noteStatus[note.id]}
           onClose={() => {
             setNoteWindows(previous => previous.filter(w => w.id !== note.id));
@@ -4025,7 +4027,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             const updated: PassageNote = question ? { ...note, turns: [...note.turns, {role:'user', text:question}] } : note;
             if (question) updateNotes(openNote.messageId, list => list.some(n=>n.id === note.id)
               ? list.map(n => n.id === note.id ? updated : n) : [...list, updated]);
-            void answerNote(openNote.messageId, updated, getDisplayedSkimMessageText(message));
+            void answerNote(openNote.messageId, updated, getDisplayedSkimMessageText(message), openNote.excerpt);
           }}/>;
       })}
       {activeUnderstanding && understandingSelection && (

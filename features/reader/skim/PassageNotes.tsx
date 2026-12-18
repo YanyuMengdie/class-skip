@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, ChevronDown, MessageCircle, Send } from 'lucide-react';
 import { PassageReply } from './PassageReply';
+import { PassageQuote, passageExcerpt, passageSource, type PassageExcerpt } from './PassageQuote';
 import type { PassageNote } from '@/types';
 import { generateReadingContent } from '@/services/readingAstraClient';
 import type { ReadingModel } from '@/shared/readingModels';
@@ -17,7 +18,10 @@ export function passageSelection(range: Range) {
   prefix.selectNodeContents(body);
   prefix.setEnd(range.startContainer, range.startOffset);
   const quote = range.toString();
-  return quote.trim() ? { messageId, variant: body.dataset.passageVariant!, start: prefix.toString().length, quote } : null;
+  return quote.trim() ? {
+    messageId, variant: body.dataset.passageVariant!, start: prefix.toString().length, quote,
+    excerpt: passageExcerpt(body, range),
+  } : null;
 }
 
 export function findPassageNote(notes: PassageNote[], anchor: Pick<PassageNote, 'variant' | 'start' | 'quote'>, kind: NonNullable<PassageNote['kind']>) {
@@ -56,10 +60,10 @@ function locatePassage(body: HTMLElement, note: PassageNote) {
 
 export function PassageMarkers({ notes, variant, english, onOpen }: {
   notes: PassageNote[]; variant: string; english: boolean;
-  onOpen: (id: string, button: HTMLButtonElement) => void;
+  onOpen: (id: string, button: HTMLButtonElement, excerpt: PassageExcerpt) => void;
 }) {
   const layer = useRef<HTMLDivElement>(null);
-  const [positions, setPositions] = useState<Record<string, number>>({});
+  const [positions, setPositions] = useState<Record<string, { top: number; excerpt: PassageExcerpt }>>({});
   useLayoutEffect(() => {
     const body = layer.current?.previousElementSibling as HTMLElement | null;
     if (!body || !layer.current) return;
@@ -76,13 +80,14 @@ export function PassageMarkers({ notes, variant, english, onOpen }: {
         const range = locatePassage(body, note);
         if (range && ink) { ink.add(range); ranges.push(range); }
         const line = range?.getClientRects()[0];
-        return { id: note.id, y: line ? line.top - top : 0 };
+        return { id: note.id, y: line ? line.top - top : 0, excerpt: range ? passageExcerpt(body, range) : [note.quote] };
       }).sort((a, b) => a.y - b.y);
       let next = 0;
-      const result: Record<string, number> = {};
+      const result: typeof positions = {};
       for (const point of points) {
-        result[point.id] = Math.max(next, point.y);
-        next = result[point.id] + 23;
+        const top = Math.max(next, point.y);
+        result[point.id] = { top, excerpt: point.excerpt };
+        next = top + 23;
       }
       setPositions(result);
     };
@@ -101,15 +106,17 @@ export function PassageMarkers({ notes, variant, english, onOpen }: {
     const asking = n.kind === 'question';
     const number = passageNumber(notes, n);
     const label = asking ? (english ? 'Open question ' : '打开选段提问 ') : (english ? 'Open note ' : '打开讲解注释 ');
-    return <button type="button" key={n.id} data-passage-id={n.id} data-kind={n.kind} style={{ top: positions[n.id] ?? 0 }}
-      title={asking ? n.turns[0]?.text : n.quote} aria-label={label + number}
-      onClick={e => onOpen(n.id, e.currentTarget)}>
+    const excerpt = positions[n.id]?.excerpt ?? [n.quote];
+    const preview = excerpt.map(part => typeof part === 'string' ? part : english ? '[Formula]' : '〔公式〕').join('');
+    return <button type="button" key={n.id} data-passage-id={n.id} data-kind={n.kind} style={{ top: positions[n.id]?.top ?? 0 }}
+      title={asking ? n.turns[0]?.text : preview} aria-label={label + number}
+      onClick={e => onOpen(n.id, e.currentTarget, excerpt)}>
       {asking ? (english ? 'Q' : '问') : (english ? 'N' : '注')}{number}
     </button>;
   })}</div>;
 }
 
-export async function explainPassage(note: PassageNote, context: string, model: ReadingModel, signal: AbortSignal) {
+export async function explainPassage(note: PassageNote, context: string, model: ReadingModel, signal: AbortSignal, excerpt: PassageExcerpt) {
   const { text } = await generateReadingContent({
     model, config: {
       abortSignal: signal, maxOutputTokens: 1800,
@@ -119,14 +126,14 @@ export async function explainPassage(note: PassageNote, context: string, model: 
     },
     contents: note.turns.map((turn, index) => ({
       role: turn.role,
-      parts: index === 0 ? [{text: JSON.stringify({selectedPassage: note.quote, surroundingReading: context})}, {text: turn.text}] : [{text: turn.text}],
+      parts: index === 0 ? [{text: JSON.stringify({selectedPassage: passageSource(excerpt), surroundingReading: context})}, {text: turn.text}] : [{text: turn.text}],
     })),
   }, { readingModel: model });
   return text;
 }
 
-export function PassageDialog({ note, number, point, english, busy, error, onClose, onSend }: {
-  note: PassageNote; number: number; point: { x: number; y: number }; english: boolean; busy: boolean; error?: string;
+export function PassageDialog({ note, excerpt, number, point, english, busy, error, onClose, onSend }: {
+  note: PassageNote; excerpt: PassageExcerpt; number: number; point: { x: number; y: number }; english: boolean; busy: boolean; error?: string;
   onClose: () => void; onSend: (question?: string) => void;
 }) {
   const asking = note.kind === 'question';
@@ -190,7 +197,7 @@ export function PassageDialog({ note, number, point, english, busy, error, onClo
       {asking ? <><MessageCircle size={16}/> {english ? 'Q' : '问'} {number} · {english ? 'Ask about passage' : '选段提问'}</>
         : <><BookOpen size={16}/> {english ? 'Note' : '注'} {number} · {english ? 'Plain explanation' : '白话讲解'}</>}</strong>
       <button type="button" ref={fold} onClick={onClose}>{english ? 'Collapse' : '收起'} <ChevronDown size={15}/></button></header>
-    <blockquote data-preserve-language="true">{note.quote}</blockquote>
+    <PassageQuote parts={excerpt} />
     <div className="passage-log" ref={log} role="log" aria-live="polite">
       {note.turns.map((turn, i) => <div key={i} className={'passage-'+turn.role} data-preserve-language="true">
         {turn.role === 'user' ? turn.text : <PassageReply text={turn.text} />}</div>)}

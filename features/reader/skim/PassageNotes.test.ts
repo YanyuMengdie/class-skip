@@ -31,7 +31,7 @@ describe('passage questions', () => {
     vi.mocked(generateReadingContent).mockResolvedValueOnce({ text: '未给出数据。' });
     const context = '实验组完成训练后，共情评分仍维持在高位。';
     const signal = new AbortController().signal;
-    await expect(explainPassage(question, context, defaultReadingModel, signal)).resolves.toBe('未给出数据。');
+    await expect(explainPassage(question, context, defaultReadingModel, signal, [anchor.quote])).resolves.toBe('未给出数据。');
     expect(generateReadingContent).toHaveBeenCalledWith({
       model: defaultReadingModel,
       config: expect.objectContaining({ abortSignal: signal, systemInstruction: expect.stringContaining('specific question about selectedPassage') }),
@@ -41,5 +41,19 @@ describe('passage questions', () => {
         { role: 'user', parts: [{ text: '那对照组呢？' }] },
       ],
     }, { readingModel: defaultReadingModel });
+  });
+
+  it('sends one formula instead of the combined text layers used to locate an old note', async () => {
+    vi.mocked(generateReadingContent).mockResolvedValueOnce({ text: '讲解' });
+    const note = { ...legacy, quote: '速率 VmaxV_{max}Vmax' };
+    const context = '速率 $V_{max}$';
+    await explainPassage(note, context, defaultReadingModel, new AbortController().signal,
+      ['速率 ', { tex: 'V_{max}', display: false }]);
+    expect(generateReadingContent).toHaveBeenLastCalledWith(expect.objectContaining({
+      contents: [{ role: 'user', parts: [
+        { text: JSON.stringify({ selectedPassage: context, surroundingReading: context }) },
+        { text: note.turns[0].text },
+      ] }],
+    }), { readingModel: defaultReadingModel });
   });
 });
