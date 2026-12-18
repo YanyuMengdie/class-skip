@@ -7,7 +7,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { ArrowDown, CornerDownRight, RotateCcw, BookOpen } from 'lucide-react';
 import { StudyTerms, StudyTermButton, StudyTermText } from '@/features/reluctant/StudyTermPopover';
-import { remarkStudyTerms } from '@/features/reluctant/studyTerms';
+import { parseStudyTerms, remarkStudyTerms } from '@/features/reluctant/studyTerms';
 import type { AppLanguage } from '@/types';
 import { parseReadingMedia, readingBlocks, readingAidBlockIndex, missingReadingAidBlocks, type ReadingMedia, type ReadingAid } from './readingAids';
 import { SourceFigure } from './SourceFigure';
@@ -17,6 +17,8 @@ export function ReadingMessage({ text, media, components, pdfDataUrl, onPage, la
   text:string; media?:ReadingMedia; components:Components; pdfDataUrl?:string; onPage?:(page:number)=>void; language:AppLanguage; userRequest?:string; preserveStoredContent?:boolean;
 }) {
   const safe=useMemo(()=>parseReadingMedia(media,text,1,Number.MAX_SAFE_INTEGER,!!pdfDataUrl),[media,text,pdfDataUrl]);
+  // Preserve inline labels and passage offsets in saved readings without opening definitions.
+  const savedTerms = useMemo(() => parseStudyTerms(media?.terms), [media?.terms]);
   const renderers=useMemo<Components>(()=>({...components,span:({node,children,...props})=>node?.properties?.['data-study-term']!==undefined
     ? <StudyTermButton index={Number(node.properties['data-study-term'])} showEnglish={node.properties['data-show-english']==='yes'}>{children}</StudyTermButton> : <span {...props}>{children}</span>}),[components]);
   // Group Markdown up to insertion points without changing the original prose.
@@ -39,8 +41,8 @@ export function ReadingMessage({ text, media, components, pdfDataUrl, onPage, la
   const missingNotice=layout.unplaced.length
     ? (en?'Some diagrams could not be placed here. See the supplementary diagrams at the end of this message.':'部分图解未能定位到正文，请查看本条讲解末尾的补充图解。')
     : (en?'The diagram mentioned here is unavailable. You can ask “Please explain the missing chain in words.”':'这里提到的图解未能显示。你可以追问“请用文字补充刚才缺失的链条”。');
-  return <StudyTerms preserveContent={preserveStoredContent} terms={safe.terms} language={requestsChinese(userRequest) ? 'zh-CN' : language}><div className="reading-enriched">
-    {layout.chunks.map((chunk,i)=><React.Fragment key={i}><ReactMarkdown enabled={!preserveStoredContent} userRequest={userRequest} language={language} skipHtml components={renderers} remarkPlugins={[remarkMath,remarkGfm,[remarkStudyTerms,safe.terms??[]]]} rehypePlugins={[rehypeKatex]}>{chunk.text}</ReactMarkdown>
+  return <StudyTerms definitions={false} preserveContent={preserveStoredContent} terms={savedTerms} language={requestsChinese(userRequest) ? 'zh-CN' : language}><div className="reading-enriched">
+    {layout.chunks.map((chunk,i)=><React.Fragment key={i}><ReactMarkdown enabled={!preserveStoredContent} userRequest={userRequest} language={language} skipHtml components={savedTerms ? renderers : components} remarkPlugins={savedTerms ? [remarkMath,remarkGfm,[remarkStudyTerms,savedTerms]] : [remarkMath,remarkGfm]} rehypePlugins={[rehypeKatex]}>{chunk.text}</ReactMarkdown>
       {chunk.aids.map((a,j)=><ReadingDiagram key={j} aid={a} pdfDataUrl={pdfDataUrl} onPage={onPage} language={language}/>)}
       {chunk.missing&&<p className="reading-aid-notice" role="status">{missingNotice}</p>}
     </React.Fragment>)}

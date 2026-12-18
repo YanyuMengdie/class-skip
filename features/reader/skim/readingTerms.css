@@ -12,7 +12,6 @@
   cursor: pointer; text-decoration: underline dotted #788e75; text-underline-offset: 4px;
   scroll-margin-top: 50px; user-select: text; -webkit-user-select: text;
 }
-.reader-message-body button.study-term[data-term-pick] { display: inline; min-height: 0; padding: 0; border-bottom-color: transparent; }
 .reader-message-body [data-term-pick]:hover { background-color: #eaf1e5 !important; }
 .reader-message-body [data-term-pick][aria-pressed="true"] { background-color: #ffe7a2 !important; text-decoration: underline solid #cf9826; }
 .reader-message-body [data-term-pick]:focus-visible { outline: 2px solid #41634a; outline-offset: 3px; }

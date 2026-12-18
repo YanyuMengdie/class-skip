@@ -8,13 +8,17 @@ const empty: StudyTerm[] = [];
 const Context = createContext<{ terms: StudyTerm[]; language?: AppLanguage; preserveContent?: boolean; open?: (term: StudyTerm, trigger: HTMLElement) => void }>({ terms: empty });
 export const useStudyTerms = () => useContext(Context);
 
-export function StudyTerms({ terms, language, children, preserveContent = false }: { terms?: StudyTerm[]; language: AppLanguage; children: React.ReactNode; preserveContent?: boolean }) {
+export function StudyTerms({ terms, language, children, preserveContent = false, definitions = true }: {
+  terms?: StudyTerm[]; language: AppLanguage; children: React.ReactNode; preserveContent?: boolean; definitions?: boolean;
+}) {
   const validated = useMemo(() => parseStudyTerms(terms) ?? empty, [terms]);
   const [selected, setSelected] = useState<{ term: StudyTerm; trigger: HTMLElement } | null>(null);
-  const context = useMemo(() => ({ terms: validated, language, preserveContent, open: (term: StudyTerm, trigger: HTMLElement) => setSelected({ term, trigger }) }), [validated, language, preserveContent]);
+  const context = useMemo(() => ({ terms: validated, language, preserveContent,
+    open: definitions ? (term: StudyTerm, trigger: HTMLElement) => setSelected({ term, trigger }) : undefined,
+  }), [validated, language, preserveContent, definitions]);
   return <Context.Provider value={context}>
     {children}
-    {selected && <TermDialog term={selected.term} trigger={selected.trigger} language={language} onClose={() => setSelected(null)} />}
+    {definitions && selected && <TermDialog term={selected.term} trigger={selected.trigger} language={language} onClose={() => setSelected(null)} />}
   </Context.Provider>;
 }
 
@@ -51,10 +55,11 @@ function TermDialog({ term, trigger, language, onClose }: { term: StudyTerm; tri
 
 export function StudyTermButton({ index, showEnglish, children }: { index: number; showEnglish: boolean; children: React.ReactNode }) {
   const { terms, open, language, preserveContent } = useStudyTerms(); const term = terms[index];
-  if (!term || !open) return <>{children}</>;
-  return <button type="button" className="study-term" aria-haspopup="dialog" onClick={event => open(term, event.currentTarget)}>
-    {!preserveContent && language === 'en' ? term.english : children}{language !== 'en' && showEnglish && <span className="study-term-english" lang="en">（{term.english}）</span>}
-  </button>;
+  if (!term) return <>{children}</>;
+  const label = <>{!preserveContent && language === 'en' ? term.english : children}
+    {language !== 'en' && showEnglish && <span className="study-term-english" lang="en">（{term.english}）</span>}</>;
+  if (!open) return <span className="study-term">{label}</span>;
+  return <button type="button" className="study-term" aria-haspopup="dialog" onClick={event => open(term, event.currentTarget)}>{label}</button>;
 }
 
 /** For plain diagram labels; Markdown remains the responsibility of OverviewProse. */

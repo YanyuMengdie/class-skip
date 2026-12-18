@@ -1,5 +1,5 @@
 import { Type } from '@google/genai';
-import { parseStudyTerms, studyTermsSchema, STUDY_TERMS_INSTRUCTION, type StudyTerm } from '@/features/reluctant/studyTerms';
+import type { StudyTerm } from '@/features/reluctant/studyTerms';
 
 export interface ReadingAid {
   kind: 'flow' | 'parallel' | 'cycle' | 'structure' | 'compare' | 'figure';
@@ -13,7 +13,12 @@ export interface ReadingAid {
   page?: number;
   focus?: string;
 }
-export interface ReadingMedia { aids?: ReadingAid[]; terms?: StudyTerm[]; unavailable?: boolean }
+export interface ReadingMedia {
+  aids?: ReadingAid[];
+  /** Older readings may contain inline translations and definitions. Keep them in storage. */
+  terms?: StudyTerm[];
+  unavailable?: boolean;
+}
 const str = { type: Type.STRING };
 export const readingMediaSchema = {
   aids: { type: Type.ARRAY, maxItems: '3', items: {
@@ -26,11 +31,10 @@ export const readingMediaSchema = {
       page:{type:Type.INTEGER}, focus:str,
     }, required:['kind','title','afterText','caption'],
   } },
-  terms: studyTermsSchema,
 };
 export const READING_MEDIA_INSTRUCTION = `
 【按需辅助表达，不改变领读方法、深度、范围或推进节奏】
-在同一响应中可选提供 aids 和 terms；messageMarkdown 仍是完整独立可读的原有讲解，不删去正文的重要信息，不改成卡片提纲。
+在同一响应中可选提供 aids。messageMarkdown 保持完整独立可读，保留正文中的重要信息和必要的英文原词，用 Markdown 加粗关键术语，不附词解表。
 先判断当前 module/part 和本条消息哪些内容真的需要视觉帮助。aids 可以为空；不设每个 module/part 的配图任务，不重复历史已经讲清的图。最多 3 项是上限，不是目标，通常 0–1 项。过渡、简短追问一般不需要图。
 只有比较关键区别、梳理复杂关系，或重要原图承载了关键证据时才选用。图多、占页多不等于重要。装饰图、重复图和背景细节可不讲；只需一句的图在正文带过。
 kind: flow=因果/步骤（必须真有顺序）；parallel=一个来源并行产生多个结果；cycle=最后一项确实反馈第一项；structure=组成或层级（不是时间顺序）；compare=对照同一维度；figure=主 PDF 的真实重要图。
@@ -39,7 +43,6 @@ flow/parallel/cycle/structure 使用 2–6 个 nodes，label<=100字、detail<=3
 compare 使用 2–3 个 columns、2–5 行 rows，每行 label<=100字，cells 与列数一致且每格<=300字。不得混淆条件、忽略限定或用很宽的大表格。
 figure 只引用主 PDF 当前范围中实际可见、值得讲的图，page 是应用内原 PDF 的页码（不是印刷页码，裁剪附件需换算）；focus<=500字，指出看哪部分、关键对比及它能/不能支持什么。应用显示该真实页面；不返回图片 URL，不编造图、实验数值、裁剪坐标。仅拿到文本或不确定图确实存在时，不生成 figure。无需逐个讲坐标、图例，除非它们影响结论。引用一张后不必继续讲本模块的其他图。
 所有新增文字与正文同语言。示意是讲解辅助，不是实验数据。不得把相关关系画成因果，或把并行画成先后。
-${STUDY_TERMS_INSTRUCTION}
 `;
 const short = (v: unknown, max: number): v is string => typeof v === 'string' && !!v.trim() && v.length <= max;
 /** Match visible paragraph text, not Markdown punctuation or presentation whitespace. */
@@ -101,8 +104,7 @@ export function parseReadingMedia(value: unknown, text: string, start = 1, end =
     }
   }
   if (Array.isArray(input.aids) && aids.length < input.aids.slice(0,3).length) unavailable = true;
-  const terms=parseStudyTerms(input.terms);
-  return {...(aids.length?{aids}:{}),...(terms?.length?{terms}:{}),...(unavailable?{unavailable:true}:{})};
+  return {...(aids.length?{aids}:{}),...(unavailable?{unavailable:true}:{})};
 }
 export function readingBlocks(text: string): string[] {
   const blocks: string[]=[]; let block=''; let fence='';

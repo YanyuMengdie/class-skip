@@ -75,8 +75,7 @@ export function TermBar({ selection, disabled, onCompose }: {
   </div>;
 }
 
-// Keep the existing Markdown, offsets and definition dialogs intact. Only opt in
-// to single-click selection while picking. A drag still uses the passage menu.
+// Only opt in to single-click selection while picking. A drag still uses the passage menu.
 export function useTermHighlights(
   stream: RefObject<HTMLDivElement | null>, selection: Selection,
   visible: boolean, busy: boolean, revision: string,
@@ -93,8 +92,8 @@ export function useTermHighlights(
       for (const el of marked) {
         delete el.dataset.termPick;
         el.removeAttribute('aria-pressed');
-        if (el.matches('strong')) { el.removeAttribute('role'); el.removeAttribute('tabindex'); }
-        else if (el.matches('button.study-term')) el.setAttribute('aria-haspopup', 'dialog');
+        el.removeAttribute('role');
+        el.removeAttribute('tabindex');
       }
       marked.length = 0;
     };
@@ -111,8 +110,8 @@ export function useTermHighlights(
         for (const el of termCandidates(body)) {
           marked.push(el);
           el.dataset.termPick = '';
-          if (el.matches('strong')) { el.setAttribute('role', 'button'); el.tabIndex = 0; }
-          else el.removeAttribute('aria-haspopup');
+          el.setAttribute('role', 'button');
+          el.tabIndex = 0;
           el.setAttribute('aria-pressed', String(includesTerm(terms, el.textContent || '')));
         }
       }
@@ -131,7 +130,7 @@ export function useTermHighlights(
     if (!visible || !picking || busy || !(event.target instanceof Element)) return;
     const el = event.target.closest<HTMLElement>('[data-term-pick]');
     if (!el) return;
-    if ('key' in event && (!el.matches('strong') || ![' ', 'Enter'].includes(event.key) || event.repeat)) return;
+    if ('key' in event && (![' ', 'Enter'].includes(event.key) || event.repeat)) return;
     event.stopPropagation();
     event.preventDefault();
     if ('detail' in event && event.detail > 0 && window.getSelection()?.toString().trim()) return;

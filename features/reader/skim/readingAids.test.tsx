@@ -1,7 +1,7 @@
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,it,expect,vi} from 'vitest';
-import {parseReadingMedia,parseReadingResponse,readingBlocks,readingAidBlockIndex,type ReadingAid} from './readingAids';
+import {parseReadingMedia,parseReadingResponse,readingBlocks,readingAidBlockIndex,readingMediaSchema,READING_MEDIA_INSTRUCTION,type ReadingAid} from './readingAids';
 import {ReadingMessage} from './ReadingMessage';
 import {createSkimExplanationState,getActiveSkimExplanationVariant,withActiveSkimExplanationVariant} from './skimExplanation';
 vi.mock('./SourceFigure',()=>({SourceFigure:()=> <div>Original PDF</div>}));
@@ -25,9 +25,14 @@ describe('optional reading aids',()=>{
   expect(parseReadingMedia({aids:[{...aid,afterText:'不存在。'}]},text).aids).toHaveLength(1);
   expect(parseReadingMedia({aids:[figure]},text,5,8,true).aids?.[0].page).toBe(5);
  });
- it('drops malformed optional aids while retaining valid teaching and terms',()=>{
+ it('does not request or save automatic glossary entries in new reading turns',()=>{
+  expect(readingMediaSchema).not.toHaveProperty('terms');
+  expect(READING_MEDIA_INSTRUCTION).not.toMatch(/\bterms\b/i);
   const result=parseReadingResponse(JSON.stringify({messageMarkdown:text,terms,aids:[{...aid,kind:'compare',columns:['one','two'],rows:[{label:'bad',cells:['one']}]},aid]}),1,3,true);
-  expect(result.text).toBe(text);expect(result.media.aids).toHaveLength(1);expect(result.media.terms?.[0].english).toBe('body');
+  expect(result.text).toBe(text);expect(result.media.aids).toHaveLength(1);expect(result.media.terms).toBeUndefined();
+  const html=renderToStaticMarkup(<ReadingMessage text="**身体**反应" media={result.media} components={{}} language="zh-CN"/>);
+  expect(html).toContain('<strong>身体</strong>');
+  expect(html).not.toContain('study-term');
  });
  it('requires a valid hierarchy and an explicit feedback edge',()=>{
   expect(parseReadingMedia({aids:[{...aid,kind:'structure',nodes:[{label:'a',detail:''},{label:'b',detail:'',parent:2}]}]},text)).toEqual({unavailable:true});
@@ -37,9 +42,14 @@ describe('optional reading aids',()=>{
  it('preserves fenced code and tables when identifying insertion points',()=>{
   expect(readingBlocks('start\n\n```js\nlet x=1;\n\nx++;\n```\n\n| a | b |\n| - | - |\n| c | d |')).toHaveLength(3);
  });
- it('renders full parallel branches in the relevant paragraph and terms without step controls',()=>{
-  const html=renderToStaticMarkup(<ReadingMessage text={text} media={{aids:[aid],terms}} components={{}} language="zh-CN"/>);
-  expect(html).toContain('reading-aid-branches');expect(html).toContain('情绪感受');expect(html).toContain('study-term');expect(html).not.toContain('下一步');expect(html.indexOf('reading-aid')).toBeLessThan(html.indexOf('接着解释证据'));
+ it('keeps old translated labels in prose and diagrams without buttons or changing saved data',()=>{
+  const media={aids:[aid],terms};
+  const original=JSON.stringify(media);
+  const html=renderToStaticMarkup(<ReadingMessage text={text} media={media} components={{}} language="zh-CN"/>);
+  expect(html).toContain('reading-aid-branches');expect(html).toContain('情绪感受');expect(html).not.toContain('下一步');expect(html.indexOf('reading-aid')).toBeLessThan(html.indexOf('接着解释证据'));
+  expect(html.match(/（body）/g)).toHaveLength(2);
+  expect(html).not.toMatch(/<button|aria-haspopup|这里指身体反应/);
+  expect(JSON.stringify(media)).toBe(original);
  });
  it.each(['flow','cycle','structure'] as const)('renders the whole %s without reveal controls',kind=>{
   const nodes=[{label:'整体',detail:'起点'},{label:'部分',detail:'下一项',parent:0,link:'形成'},{label:'结果',detail:'最后一项',parent:1,link:'反馈'}];

@@ -2,8 +2,8 @@ import { passageExcerpt, passageSource } from './PassageQuote';
 import type { ReadingTerm } from './termPrompt';
 
 const headings = 'h1,h2,h3,h4,h5,h6';
-const candidates = 'button.study-term,strong';
-const ignored = 'dialog,[hidden],[aria-hidden="true"],button:not(.study-term),input,textarea,select';
+const candidates = 'span.study-term,strong';
+const ignored = 'dialog,[hidden],[aria-hidden="true"],button,input,textarea,select';
 const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'sentence' }) : null;
 const compact = (text: string) => text.replace(/\s+/gu, ' ').trim();
 
@@ -88,8 +88,8 @@ export function termSelection(selection: Range): ReadingTerm | null {
 
 function isCandidate(el: HTMLElement) {
   if (el.closest(ignored + ',a,pre,code') || !el.closest('[data-passage-variant]')) return false;
-  if (el.matches('button.study-term')) return !!cleanTerm(el.firstChild?.textContent ?? '');
-  if (el.closest('button') || el.querySelector('button,a,strong,.katex')) return false;
+  if (el.matches('span.study-term')) return !!cleanTerm(el.firstChild?.textContent ?? '');
+  if (el.querySelector('button,a,strong,.katex,.study-term')) return false;
   const value = el.textContent?.trim() ?? '';
   if (/^(?:module|part)\s*\d|(?:\bpages?\s*|第\s*)\d+|[，。！？：；、,!?;:]|[.]$/iu.test(value)) return false;
   return value.length <= 48 && !!cleanTerm(value);
@@ -104,7 +104,7 @@ export function termFromElement(target: Element): ReadingTerm | null {
   if (!el || !isCandidate(el)) return null;
   const range = el.ownerDocument.createRange();
   range.selectNodeContents(el);
-  // The reader adds a translated suffix to some buttons. Keep it in the source
+  // Older readings have translated suffixes. Keep them in the source
   // sentence but select only the primary term so a later drag matches the click.
   const translation = el.querySelector('.study-term-english');
   if (translation) range.setEndBefore(translation);
