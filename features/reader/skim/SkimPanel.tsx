@@ -15,6 +15,10 @@ import { messageExcerptPages } from '@/features/reader/understanding/messageTopi
 import { ReadingConversationRail } from './ReadingConversationRail';
 import { PassageDialog, PassageMarkers, explainPassage, findPassageNote, passageNumber, passageSelection } from './PassageNotes';
 import type { PassageExcerpt } from './PassageQuote';
+import { TermBar, TermSwitch, useReadingTerms, useTermHighlights } from './ReadingTerms';
+import { termSelection } from './termSelection';
+import { termContext, type ReadingTerm } from './termPrompt';
+import { includesTerm } from './termDraft';
 import type { PassageNote } from '@/types';
 import { ReadingWaitingCat } from './ReadingWaitingCat';
 import { parseReadingResponse, type ReadingMedia } from './readingAids';
@@ -600,7 +604,7 @@ const countFormalSkimResponses = (messages: ChatMessage[]): number => {
     const isFormal =
       message.skimReadingFormal === true ||
       !!message.skimReadingAnchors?.length ||
-      isFormalSkimRouteTrigger(previousUserText, count > 0);
+      (message.skimReadingFormal !== false && isFormalSkimRouteTrigger(previousUserText, count > 0));
     if (isFormal) count += 1;
   });
 
@@ -681,7 +685,7 @@ const buildSkimRouteOutline = (
     const isFormal =
       message.skimReadingFormal === true ||
       !!message.skimReadingAnchors?.length ||
-      isFormalSkimRouteTrigger(previousUserText, formalResponseCount > 0);
+      (message.skimReadingFormal !== false && isFormalSkimRouteTrigger(previousUserText, formalResponseCount > 0));
     if (!isFormal) return;
 
     let anchors = message.skimReadingAnchors?.length
@@ -1563,7 +1567,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   }, [understandingScope]);
 
   // Text Selection State
-  const [selectionRect, setSelectionRect] = useState<{top: number, left: number} | null>(null);
+  const [selectionRect, setSelectionRect] = useState<{top: number; left: number; term: ReadingTerm | null} | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const selectionTimerRef = useRef<number | null>(null);
   const [passage, setPassage] = useState<ReturnType<typeof passageSelection>>(null);
@@ -1576,6 +1580,19 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const requests = useRef(new globalThis.Map<string, AbortController>());
   const [noteStatus, setNoteStatus] = useState<Record<string, string>>({});
   const english = language === 'en';
+  const termPicker = useReadingTerms(understandingScope, input, setInput, english);
+  const termMode = stage === 'reading' && studyStyle !== 'case' && !isLoading &&
+    !(studyStyle === 'records' && recordDeck?.view === 'shelf');
+  const composeTerms = () => {
+    termPicker.compose();
+    requestAnimationFrame(() => chatInputRef.current?.focus({ preventScroll: true }));
+  };
+  React.useLayoutEffect(() => {
+    const el = chatInputRef.current;
+    if (!el || !el.clientWidth) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+  }, [input, mobileAskOpen, termMode, mobileImmersive]);
   function showNote(messageId: string, note: PassageNote, excerpt: PassageExcerpt, x: number, y: number) {
     const kind = note.kind ?? 'explanation';
     const single = mobile || window.innerWidth < 850;
@@ -1664,6 +1681,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     cancelReadingBookmark();
   }, [readingTranscriptRevision, isChatLoading, cancelReadingBookmark]);
   useReadingScroll(chatContainerRef, `${readingSessionKey}:${stage}:${recordDeck?.view ?? 'continuous'}`, readingTranscriptRevision, isChatLoading, mobile ? 'mobile' : 'full');
+  const pickTerm = useTermHighlights(chatContainerRef, termPicker, termMode, isExplanationBusy, readingTranscriptRevision);
 
   const openUnderstanding = (message: ChatMessage, index: number, trigger: HTMLButtonElement) => {
     if (isExplanationBusy || !(pdfDataUrl || fullText)) return;
@@ -1762,6 +1780,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               setSelectedText(selection.toString().trim());
               setPassage(passageSelection(range));
               setSelectionRect({
+                  term: termSelection(range),
                   top: Math.max(4, rect.top - 45),
                   left: Math.max(105, Math.min(window.innerWidth - 105, rect.left + rect.width / 2))
               });
@@ -2030,6 +2049,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           return prev.slice(0, idx);
       });
       resetReadingModuleArtifacts();
+      termPicker.clear();
       setInput(textToEdit);
       if (mobileImmersive) setMobileAskOpen(true);
       requestAnimationFrame(() => {
@@ -2085,6 +2105,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       const requestScope = understandingScope;
       const raw = textOverride ?? input;
       const trimmed = raw.trim();
+      // Only a manual send of the prepared question uses these quotes. Buttons
+      // such as Continue and Give a hint must leave the draft alone.
+      const termQuestion = termMode && textOverride === undefined && termPicker.attached;
       // CRITICAL: Prioritize PDF Vision Data over Text to avoid hallucination on scanned docs
       let content = contentOverride ?? (pdfDataUrl || fullText);
 
@@ -2094,18 +2117,30 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           return;
       }
       turnStartingRef.current = true;
+      if (termQuestion) {
+          skimGenerationCancelledRef.current = false;
+          setIsChatLoading(true);
+      }
       let turnLease: ReadingLease | undefined;
       try {
           turnLease = await beforeReadingTurn?.();
-          if (requestScope !== understandingScopeRef.current) { await turnLease?.release(); turnStartingRef.current = false; return; }
+          if (requestScope !== understandingScopeRef.current || (termQuestion && skimGenerationCancelledRef.current)) {
+              await turnLease?.release();
+              turnStartingRef.current = false;
+              return;
+          }
       } catch (error) {
           turnStartingRef.current = false;
+          if (requestScope !== understandingScopeRef.current) return;
+          if (termQuestion) setIsChatLoading(false);
           console.warn('Reading start state check failed:', error);
           setExplanationGenerationError(readingStateFailure(error, language === 'en'));
           return;
       }
 
-      const payloadForTutor = sendOpts?.tutorUserText ?? trimmed;
+      const payloadForTutor = termQuestion
+        ? trimmed + '\n\n' + termContext(termPicker.terms, english)
+        : sendOpts?.tutorUserText ?? trimmed;
       const modeToUse = forceMode || (stage === 'reading' ? 'reading' : 'tutoring');
       const usesConnectedLectureExplanation = shouldUseConnectedLectureExplanation(
         modeToUse,
@@ -2118,9 +2153,10 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         configuredRangeEnd,
         studyStyle === 'records' ? activeRecordCard : null,
       );
-      const isKnowledgeExtractionAnswer = messages.at(-1)?.skimKnowledgeExtraction === true;
+      const isKnowledgeExtractionAnswer = !termQuestion && messages.at(-1)?.skimKnowledgeExtraction === true;
       const formalResponseCount = countFormalSkimResponses(messages);
       const isFormalReadingAdvance =
+        !termQuestion &&
         studyStyle === 'continuous' &&
         modeToUse === 'reading' &&
         isFormalSkimRouteTrigger(trimmed, formalResponseCount > 0);
@@ -2133,6 +2169,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
 
       // 本轮发送给 AI 的当前图(仅用户主动 send 路径填充,textOverride 路径保持空)
       let imagesToSend: string[] = [];
+      let termMessage: ChatMessage | undefined;
 
       if (!textOverride) {
           const userMsg: ChatMessage = {
@@ -2142,13 +2179,16 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               ...(pendingImages.length > 0 ? { images: pendingImages } : {}),
               timestamp: Date.now(),
           };
-          setMessages(prev => [...prev, userMsg]);
-          setInput('');
-          if (chatInputRef.current) {
-              chatInputRef.current.style.height = 'auto';
+          // Keep both the editable draft and the source anchors for a retry
+          // until the tutor has actually answered.
+          if (termQuestion) {
+              termMessage = userMsg;
+          } else {
+              setMessages(prev => [...prev, userMsg]);
+              setInput('');
+              setPendingImages([]);
           }
           imagesToSend = pendingImages; // 快照"清空前"的图,确保本轮 AI 看得到
-          setPendingImages([]);
       } else if (sendOpts?.appendUserWhenOverride) {
           const userMsg: ChatMessage = {
               id: createSkimMessageId(),
@@ -2172,6 +2212,10 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               : modeToUse === 'reading'
                 ? buildLectureReadingOptions()
                 : undefined;
+          if (termQuestion && skimReadingOpts) {
+            const { recordScope, auxiliaryMaterial } = skimReadingOpts;
+            skimReadingOpts = { recordScope, auxiliaryMaterial };
+          }
           if (skimContentType !== 'lecture') {
             const { pageStart, pageEnd } = explanationPageBounds;
             content = await prepareCompanionSource(pageStart, pageEnd);
@@ -2243,6 +2287,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               text: normalizedResponse,
               ...(readingMedia ? { readingMedia } : {}),
               timestamp: Date.now(),
+              ...(termQuestion ? { skimReadingFormal: false } : {}),
               ...(isFormalReadingAdvance ? {
                   skimReadingFormal: true,
                   skimReadingAnchors: anchors,
@@ -2259,7 +2304,15 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           await turnLease?.assert();
           if (requestScope !== understandingScopeRef.current || abortController.signal.aborted) return;
           markReplyArrival(aiMsg);
-          flushSync(() => setMessages(prev => [...prev, aiMsg]));
+          flushSync(() => {
+            if (termMessage) {
+              const question = termMessage;
+              setMessages(prev => [...prev, question, aiMsg]);
+              setInput('');
+              termPicker.clear();
+              setPendingImages([]);
+            } else setMessages(prev => [...prev, aiMsg]);
+          });
           await persistReadingTurn?.();
       } catch (e) {
           if (abortController.signal.aborted || skimGenerationCancelledRef.current || requestScope !== understandingScopeRef.current) return;
@@ -2607,6 +2660,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               <button type="button" aria-expanded={apiSettingsOpen} onClick={() => setApiSettingsOpen(v => !v)} className="text-xs underline">
                 {localizeText('API 设置', 'API settings', language)}
               </button>
+              {termMode && messages.length > 0 && <TermSwitch selection={termPicker} disabled={isExplanationBusy}
+                onBegin={mobileImmersive ? () => setMobileAskOpen(false) : undefined} />}
             </div>
             {apiSettingsOpen && <ReadingApiSettings />}
             {/* 隐藏的文件选择器:由"图片"按钮触发 */}
@@ -2637,6 +2692,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                     ))}
                 </div>
             )}
+            {termMode && <TermBar selection={termPicker} disabled={isExplanationBusy} onCompose={composeTerms} />}
             <div className="reader-input-row flex items-center space-x-2 bg-stone-50 p-1.5 border border-stone-100 focus-within:ring-2 focus-within:ring-indigo-100 transition-colors">
                 <textarea
                     ref={chatInputRef}
@@ -2645,8 +2701,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                     value={input}
                     onChange={(e) => {
                         setInput(e.target.value);
-                        e.target.style.height = 'auto';
-                        e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
+                        if (!e.target.value.trim()) termPicker.detach();
                     }}
                     onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
@@ -2724,8 +2779,20 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               if (!bar) return;
               const half = bar.offsetWidth / 2 + 5;
               bar.style.left = Math.max(half, Math.min(document.documentElement.clientWidth - half, selectionRect.left)) + 'px';
+              bar.style.top = Math.max(4, selectionRect.top + 40 - bar.offsetHeight) + 'px';
             }}
         >
+            {termMode && selectionRect.term && !isExplanationBusy && (
+              <button type="button" className="passage-term" onClick={() => {
+                if (selectionRect.term) termPicker.toggle(selectionRect.term);
+                window.getSelection()?.removeAllRanges();
+                setSelectionRect(null);
+              }}>
+                {includesTerm(termPicker.terms, selectionRect.term.text)
+                  ? (english ? 'Remove term' : '移除这个词')
+                  : (english ? 'Unfamiliar term' : '这个词不熟')}
+              </button>
+            )}
             {passage && <button type="button" className="passage-explain" onClick={()=>openSelected('explanation')}>{english ? 'Explain passage' : '用白话讲这段'}</button>}
             {passage && <button type="button" className="passage-ask" onClick={()=>openSelected('question')}>{english ? 'Ask about this' : '就这段提问'}</button>}
             {onNotebookAdd &&
@@ -3379,7 +3446,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           onJump={jumpToReadingMessage}
           onCancelJump={cancelReadingBookmark}
         />}
-        <div ref={chatContainerRef} className="reading-chat flex-1 min-w-0 overflow-y-auto custom-scrollbar bg-white">
+        <div ref={chatContainerRef} className="reading-chat flex-1 min-w-0 overflow-y-auto custom-scrollbar bg-white"
+          onClickCapture={pickTerm} onKeyDownCapture={pickTerm}>
              {messages.length === 0 ? (
                <ReadingWaitingCat
                  key={`${readingSessionKey}:${isChatLoading ? 'reading' : isGeneratingRoute || isRegeneratingMap ? 'preparing' : 'idle'}`}
@@ -3824,6 +3892,11 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           {explanationGenerationError && <div className="mobile-reading-error" role="alert"><span>{explanationGenerationError}</span><button type="button" onClick={() => setExplanationGenerationError(null)} aria-label={localizeText('关闭错误提示', 'Dismiss error', language)}><X size={16}/></button></div>}
           <div className="mobile-reading-dock">
             <button type="button" onClick={() => mobileTools ? mobileTools.open() : setMobileAskOpen(true)}><MoreHorizontal size={18}/>{localizeText('工具', 'Tools', language)}</button>
+            {!!termPicker.terms.length
+              ? <button type="button" className="reader-term-switch" onClick={() => setMobileAskOpen(true)}>
+                  {english ? 'Terms' : '已圈词'} · {termPicker.terms.length}
+                </button>
+              : messages.length > 0 && <TermSwitch selection={termPicker} disabled={isExplanationBusy} />}
             {isExplanationBusy ? <button type="button" onClick={handleStopSkimChat}><Square size={14}/>{localizeText('停止', 'Stop', language)}</button>
               : <button type="button" disabled={isGeneratingRoute || isRegeneratingMap} onClick={() => void handleSend('继续', 'reading')}>{localizeText(messages.length ? '继续领读' : '开始领读', messages.length ? 'Continue reading' : 'Start reading', language)}<ArrowRight size={17}/></button>}
           </div>

@@ -1,0 +1,41 @@
+.passage-toolbar .passage-term,
+.reader-term-switch, .reader-term-list button, .reader-term-compose, .reader-term-sources summary {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+}
+.passage-toolbar .passage-term, .reader-term-switch[aria-pressed="true"] { color: #76511b; background: #fff1ca; }
+.reader-model-picker:has(.reader-term-switch) { flex-wrap: wrap; }
+.reader-model-picker:has(.reader-term-switch) select { min-width: 0; max-width: min(100%, 46cqw); }
+.reader-model-picker .reader-term-switch { margin-left: auto; color: #345a43; font-size: 13px; padding: 5px 9px; border-radius: 6px; }
+.reader-term-switch:hover { background: #e9efe3; }
+::highlight(reader-unfamiliar-term) { background-color: #ffe7a2; text-decoration: underline solid #cf9826; }
+.reader-message-body [data-term-pick] {
+  cursor: pointer; text-decoration: underline dotted #788e75; text-underline-offset: 4px;
+  scroll-margin-top: 50px; user-select: text; -webkit-user-select: text;
+}
+.reader-message-body button.study-term[data-term-pick] { display: inline; min-height: 0; padding: 0; border-bottom-color: transparent; }
+.reader-message-body [data-term-pick]:hover { background-color: #eaf1e5 !important; }
+.reader-message-body [data-term-pick][aria-pressed="true"] { background-color: #ffe7a2 !important; text-decoration: underline solid #cf9826; }
+.reader-message-body [data-term-pick]:focus-visible { outline: 2px solid #41634a; outline-offset: 3px; }
+.reader-term-bar { padding: 7px 0 9px; color: #395a43; font-size: 13px; }
+.reader-term-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.reader-term-list { display: flex; flex: 1 1 180px; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-height: min(112px, 18dvh); overflow-y: auto; }
+.reader-term-list button { color: #75511c; background: #fff9e5; padding: 4px 8px; border: 1px solid #ebd8a7; border-radius: 6px; max-width: 100%; }
+.reader-term-list button:hover { background: #fff0c8; }
+.reader-term-list button span { overflow-wrap: anywhere; }
+.reader-term-list button svg { flex: none; }
+.reader-term-compose { padding: 7px 11px; margin-left: auto; background: #29553f; color: #fffefa; font-weight: 600; border-radius: 6px; }
+.reader-term-compose[data-filled="true"] { background: #edf2e9; color: #365e48; }
+.reader-term-bar button:disabled { cursor: default; opacity: .6; }
+.reader-term-bar small, .reader-term-sources { display: block; font-size: 12px; color: #647163; }
+.reader-term-sources summary { color: #385d46; margin-top: 5px; list-style: none; }
+.reader-term-sources summary::after { content: '▾'; }
+.reader-term-sources[open] summary::after { transform: rotate(180deg); }
+.reader-term-sources > div { overflow-y: auto; max-height: min(106px,14dvh); overscroll-behavior: contain; }
+.reader-term-sources blockquote { border-left: 2px solid #d7a947; margin: 6px 0; padding: 0 9px; overflow-wrap: anywhere; line-height: 1.65; font-size: 13px; }
+.reader-term-sources strong { display: block; }
+.reading-conversation .reader-composer:has(.reader-term-bar) { max-height: 55%; overflow-y: auto; overscroll-behavior: contain; }
+.mobile-reading .mobile-reading-dock .reader-term-switch { padding: 0 8px; border-radius: 6px; }
+@media (pointer: coarse) {
+  .reader-term-bar button, .reader-model-picker .reader-term-switch, .reader-term-sources summary { min-height: 40px; }
+  .passage-toolbar .passage-term { min-height: 36px; }
+}

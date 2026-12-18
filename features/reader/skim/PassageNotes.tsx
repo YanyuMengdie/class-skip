@@ -35,7 +35,7 @@ export function passageNumber(notes: PassageNote[], note: PassageNote) {
     .filter(n => (n.kind === 'question') === (note.kind === 'question')).length;
 }
 
-function locatePassage(body: HTMLElement, note: PassageNote) {
+export function locatePassage(body: HTMLElement, note: Pick<PassageNote, 'quote' | 'start'>) {
   const text = body.textContent || '';
   let start = note.start;
   if (!text.startsWith(note.quote, start)) {
