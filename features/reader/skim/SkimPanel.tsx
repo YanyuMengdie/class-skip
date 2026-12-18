@@ -17,7 +17,9 @@ import { PassageDialog, PassageMarkers, explainPassage, findPassageNote, passage
 import type { PassageExcerpt } from './PassageQuote';
 import { TermBar, TermSwitch, useReadingTerms, useTermHighlights } from './ReadingTerms';
 import { termSelection } from './termSelection';
-import { termContext, type ReadingTerm } from './termPrompt';
+import type { ReadingTerm } from './termPrompt';
+import { currentTermLesson, pendingTermLesson, resumeReading, startTermLesson, termLessonAction, termLessonMessage, termLessonStep, type TermTeaching } from './termLesson';
+import { readingVisualMode } from './readingVisuals';
 import { includesTerm } from './termDraft';
 import type { PassageNote } from '@/types';
 import { ReadingWaitingCat } from './ReadingWaitingCat';
@@ -44,7 +46,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import { StudyMap, ChatMessage, Prerequisite, QuizData, SkimStage, DocType, SkimContentType, SkimAuxiliaryMaterial, SkimAuxiliaryMaterialRole, SkimAuxiliaryUseMode, SkimReadingRoute, SkimReadingRouteNode, SkimReadingMessageAnchor, SkimReadingAnchorKind, CloudSession, SkimStudyStyle, SkimExplanationVariantKey, SkimModuleTakeaway, SkimRecordDeck, SkimRecordCardState, LectureCaseLearningState } from '@/types';
 import { Rocket, Send, Square, PencilLine, Map, MessageCircle, Bot, AlertCircle, HelpCircle, CheckCircle2, ShieldAlert, ArrowRight, BookOpen, BrainCircuit, Lightbulb, Lock, SkipForward, Move, ListChecks, ClipboardList, Loader2, ChevronDown, Upload, Trash2, ImagePlus, X, Maximize2, Minimize2, Folder, LayoutGrid, Link2, Plus, RefreshCw, Library, RotateCcw, Check, MoreHorizontal, ArrowDown } from 'lucide-react';
-import { chatWithSkimAdaptiveTutor, generateContinuousLectureTurn, generateGatekeeperQuiz, generateModuleKnowledgeExtraction, generateModuleTakeaways, generateSkimReadingRoute } from '@/services/geminiService';
+import { chatWithSkimAdaptiveTutor, generateContinuousLectureTurn, generateGatekeeperQuiz, generateModuleKnowledgeExtraction, generateModuleTakeaways, generateReadingTermGroups, generateSkimReadingRoute } from '@/services/geminiService';
 import { readingFailureMessage } from '@/services/readingAstraClient';
 import { fetchFileFromUrl, readFileAsDataURL, extractPdfPageRange } from '@/lib/pdf/pdfUtils';
 import { getMessageImages } from '@/lib/chat/messageUtils';
@@ -1583,6 +1585,11 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const termPicker = useReadingTerms(understandingScope, input, setInput, english);
   const termMode = stage === 'reading' && studyStyle !== 'case' && !isLoading &&
     !(studyStyle === 'records' && recordDeck?.view === 'shelf');
+  const lesson = useMemo(() => termMode ? currentTermLesson(messages) : undefined, [termMode, messages]);
+  const pendingLesson = pendingTermLesson(lesson);
+  const nextGroup = pendingLesson?.groups[pendingLesson.index + 1];
+  const termHint = nextGroup && localizeText('可以追问，或说“继续”讲下一组、“回到主线”接着读。',
+    'Ask a question, say “Continue” for the next group, or “Resume reading”.', language);
   const composeTerms = () => {
     termPicker.compose();
     requestAnimationFrame(() => chatInputRef.current?.focus({ preventScroll: true }));
@@ -2108,6 +2115,12 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       // Only a manual send of the prepared question uses these quotes. Buttons
       // such as Continue and Give a hint must leave the draft alone.
       const termQuestion = termMode && textOverride === undefined && termPicker.attached;
+      const action = termQuestion ? 'start' : readingOptions || sendOpts?.tutorUserText
+        ? 'ordinary' : termLessonAction(lesson, trimmed);
+      const termTeaching: TermTeaching | undefined = action === 'start' || action === 'next' ? 'group'
+        : action === 'followup' ? 'followup' : undefined;
+      const manualRequest = termQuestion ? termPicker.manualRequest : trimmed;
+      const visualMode = textOverride === undefined ? readingVisualMode(manualRequest) : 'off';
       // CRITICAL: Prioritize PDF Vision Data over Text to avoid hallucination on scanned docs
       let content = contentOverride ?? (pdfDataUrl || fullText);
 
@@ -2117,14 +2130,14 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           return;
       }
       turnStartingRef.current = true;
-      if (termQuestion) {
+      if (termTeaching) {
           skimGenerationCancelledRef.current = false;
           setIsChatLoading(true);
       }
       let turnLease: ReadingLease | undefined;
       try {
           turnLease = await beforeReadingTurn?.();
-          if (requestScope !== understandingScopeRef.current || (termQuestion && skimGenerationCancelledRef.current)) {
+          if (requestScope !== understandingScopeRef.current || (termTeaching && skimGenerationCancelledRef.current)) {
               await turnLease?.release();
               turnStartingRef.current = false;
               return;
@@ -2132,15 +2145,12 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       } catch (error) {
           turnStartingRef.current = false;
           if (requestScope !== understandingScopeRef.current) return;
-          if (termQuestion) setIsChatLoading(false);
+          if (termTeaching) setIsChatLoading(false);
           console.warn('Reading start state check failed:', error);
           setExplanationGenerationError(readingStateFailure(error, language === 'en'));
           return;
       }
 
-      const payloadForTutor = termQuestion
-        ? trimmed + '\n\n' + termContext(termPicker.terms, english)
-        : sendOpts?.tutorUserText ?? trimmed;
       const modeToUse = forceMode || (stage === 'reading' ? 'reading' : 'tutoring');
       const usesConnectedLectureExplanation = shouldUseConnectedLectureExplanation(
         modeToUse,
@@ -2153,13 +2163,13 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         configuredRangeEnd,
         studyStyle === 'records' ? activeRecordCard : null,
       );
-      const isKnowledgeExtractionAnswer = !termQuestion && messages.at(-1)?.skimKnowledgeExtraction === true;
+      const isKnowledgeExtractionAnswer = !termTeaching && messages.at(-1)?.skimKnowledgeExtraction === true;
       const formalResponseCount = countFormalSkimResponses(messages);
       const isFormalReadingAdvance =
-        !termQuestion &&
+        !termTeaching &&
         studyStyle === 'continuous' &&
         modeToUse === 'reading' &&
-        isFormalSkimRouteTrigger(trimmed, formalResponseCount > 0);
+        (action === 'resume' || isFormalSkimRouteTrigger(trimmed, formalResponseCount > 0));
 
       const shouldResetReadingArtifacts = forceMode === 'reading' && readingOptions != null;
       if (shouldResetReadingArtifacts) {
@@ -2181,7 +2191,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           };
           // Keep both the editable draft and the source anchors for a retry
           // until the tutor has actually answered.
-          if (termQuestion) {
+          if (termTeaching) {
               termMessage = userMsg;
           } else {
               setMessages(prev => [...prev, userMsg]);
@@ -2212,7 +2222,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               : modeToUse === 'reading'
                 ? buildLectureReadingOptions()
                 : undefined;
-          if (termQuestion && skimReadingOpts) {
+          if (termTeaching && skimReadingOpts) {
             const { recordScope, auxiliaryMaterial } = skimReadingOpts;
             skimReadingOpts = { recordScope, auxiliaryMaterial };
           }
@@ -2222,6 +2232,13 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             if (abortController.signal.aborted) return;
             skimReadingOpts = { ...skimReadingOpts, readingScope: { pageStart, pageEnd, cropped: content.startsWith('data:application/pdf') } };
           }
+          const turnLesson = action === 'start'
+            ? startTermLesson(await generateReadingTermGroups(termPicker.terms, readingModel, abortController.signal))
+            : action === 'next' && pendingLesson ? { ...pendingLesson, index: pendingLesson.index + 1 } : lesson;
+          if (abortController.signal.aborted || requestScope !== understandingScopeRef.current) return;
+          const payloadForTutor = termTeaching && turnLesson
+            ? termLessonMessage(turnLesson, termTeaching, manualRequest, english)
+            : sendOpts?.tutorUserText ?? trimmed + (action === 'resume' ? resumeReading : '');
           const displayedHistory = messages.map((message) => ({ ...message, text: getDisplayedSkimMessageText(message) }));
           let response: string;
           let readingMedia: ReadingMedia | undefined;
@@ -2229,6 +2246,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           if (usesConnectedLectureExplanation) {
             explanationDraft = await generateContinuousLectureTurn({
               readingModel,
+              visualMode,
+              termTeaching,
               // 连接式讲解必须看到原 PDF，避免页码范围裁剪后 PDF 自身从 1 重新编号。
               docContent: pdfDataUrl || content,
               history: displayedHistory,
@@ -2253,7 +2272,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               payloadForTutor,
               modeToUse,
               docType,
-              { ...skimReadingOpts, readingModel, ...(modeToUse === 'reading' ? { visualAids: true } : {}) },
+              { ...skimReadingOpts, readingModel, ...(modeToUse === 'reading' ? { visualAids: true, visualMode, termTeaching } : {}) },
               abortController.signal,
               imagesToSend,
               skimContentType
@@ -2287,7 +2306,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               text: normalizedResponse,
               ...(readingMedia ? { readingMedia } : {}),
               timestamp: Date.now(),
-              ...(termQuestion ? { skimReadingFormal: false } : {}),
+              ...(termTeaching ? { skimReadingFormal: false } : {}),
+              ...(termTeaching === 'group' && turnLesson ? { skimTermLesson: termLessonStep(turnLesson) } : {}),
+              ...(action === 'resume' || shouldResetReadingArtifacts ? { skimTermLessonEnd: true } : {}),
               ...(isFormalReadingAdvance ? {
                   skimReadingFormal: true,
                   skimReadingAnchors: anchors,
@@ -2309,7 +2330,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               const question = termMessage;
               setMessages(prev => [...prev, question, aiMsg]);
               setInput('');
-              termPicker.clear();
+              if (termQuestion) termPicker.clear();
               setPendingImages([]);
             } else setMessages(prev => [...prev, aiMsg]);
           });
@@ -2632,7 +2653,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
 
   const composer = (
         <div className="reader-composer border-t border-stone-50 bg-white shrink-0 space-y-2">
-            {!mobile && !compactReading && stage === 'reading' && <p className="reader-composer-hint">随时追问，或说“继续”接着读。</p>}
+            {!mobile && !compactReading && stage === 'reading' && <p className="reader-composer-hint">{termHint || localizeText('随时追问，或说“继续”接着读。', 'Ask a question, or say “Continue” to read on.', language)}</p>}
             {!mobileImmersive && explanationGenerationError && (
               <div className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
                 <span>{explanationGenerationError}</span>
@@ -2711,7 +2732,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                         }
                     }}
                     onPaste={handlePaste}
-                    placeholder={localizeText(stage === 'tutoring' ? '回答 AI 的追问或说“我不懂”…' : '随时追问，或说“继续”接着读…', stage === 'tutoring' ? 'Answer, or say “I don’t understand”…' : 'Ask a question, or say “Continue”…', language)}
+                    placeholder={termHint || localizeText(stage === 'tutoring' ? '回答 AI 的追问或说“我不懂”…' : '随时追问，或说“继续”接着读…', stage === 'tutoring' ? 'Answer, or say “I don’t understand”…' : 'Ask a question, or say “Continue”…', language)}
                     className="flex-1 bg-transparent border-0 px-4 py-1.5 text-sm focus:ring-0 focus:outline-none text-slate-700 placeholder:text-stone-400 resize-none overflow-y-auto max-h-[120px]"
                     disabled={isExplanationBusy || stage === 'diagnosis'}
                 />
@@ -3499,7 +3520,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                         }`}
                         >
                             {msg.role === 'model' && <span className="reading-reply-bookmark" aria-hidden="true" />}
-                            {msg.role === 'model' && <div className="reader-message-label"><span>{msg.skimReadingFormal ? localizeText('主线领读', 'Guided reading', language) : localizeText('AI 回复', 'AI reply', language)}{isReadingModel(displayedModel) && ' · ' + readingModelLabel(displayedModel)}</span><span aria-hidden="true" /></div>}
+                            {msg.role === 'model' && <div className="reader-message-label"><span>{msg.skimTermLesson
+                              ? localizeText('圈词讲解', 'Selected terms', language) + (msg.skimTermLesson.total > 1 ? ' · ' + (msg.skimTermLesson.index + 1) + ' / ' + msg.skimTermLesson.total : '')
+                              : msg.skimReadingFormal ? localizeText('主线领读', 'Guided reading', language) : localizeText('AI 回复', 'AI reply', language)}{isReadingModel(displayedModel) && ' · ' + readingModelLabel(displayedModel)}</span><span aria-hidden="true" /></div>}
                             {msg.role === 'user' && stage !== 'diagnosis' && stage !== 'quiz' && (
                                 <button
                                     type="button"
@@ -3562,6 +3585,12 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                 if (note) showNote(messageId, note, excerpt, rect.right, rect.top);
                               }}/>}
                             </div>
+                            {msg.role === 'model' && idx === messages.length - 1 && nextGroup && pendingLesson && (
+                              <p className="reader-term-next">
+                                {localizeText('下一组', 'Next group', language)} {pendingLesson.index + 2}/{pendingLesson.groups.length}
+                                {' · '}{nextGroup.labels.join(english ? ', ' : '、')}
+                              </p>
+                            )}
                             {explanationState && activeExplanationVariant && deferredItems.length > 0 && (
                               <details className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
                                 <summary className="cursor-pointer text-xs font-bold text-amber-800 marker:text-amber-500">
@@ -3898,7 +3927,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                 </button>
               : messages.length > 0 && <TermSwitch selection={termPicker} disabled={isExplanationBusy} />}
             {isExplanationBusy ? <button type="button" onClick={handleStopSkimChat}><Square size={14}/>{localizeText('停止', 'Stop', language)}</button>
-              : <button type="button" disabled={isGeneratingRoute || isRegeneratingMap} onClick={() => void handleSend('继续', 'reading')}>{localizeText(messages.length ? '继续领读' : '开始领读', messages.length ? 'Continue reading' : 'Start reading', language)}<ArrowRight size={17}/></button>}
+              : <button type="button" disabled={isGeneratingRoute || isRegeneratingMap} onClick={() => void handleSend('继续', 'reading')}>{nextGroup ? localizeText('下一组', 'Next group', language) : localizeText(messages.length ? '继续领读' : '开始领读', messages.length ? 'Continue reading' : 'Start reading', language)}<ArrowRight size={17}/></button>}
           </div>
           <MobileReadingSheet open={mobileAskOpen} onClose={() => setMobileAskOpen(false)} title={localizeText('问一下', 'Ask a question', language)} composer>{composer}</MobileReadingSheet>
         </> : composer}

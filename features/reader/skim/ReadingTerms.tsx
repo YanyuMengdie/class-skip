@@ -34,6 +34,7 @@ export function useReadingTerms(scope: string, input: string, setInput: (value: 
   };
   const clear = () => { store(''); setMode(null); };
   return { terms: draft.terms, picking, setPicking: (on: boolean) => setMode(on ? scope : null),
+    manualRequest: attached ? input.replace(draft.inserted, '').trim() : input.trim(),
     toggle, compose, clear, detach, attached, edited, english };
 }
 type Selection = ReturnType<typeof useReadingTerms>;

@@ -2,7 +2,11 @@ import type { ReadingModel } from '@/shared/readingModels';
 import { CASE_REASONING_RULES, isCaseUnderstanding } from '@/features/reader/understanding/caseReasoning';
 import { buildInterestEntryPrompt, INTEREST_ENTRY_STORY_RULES, type InterestEntryContext } from '@/features/reluctant/interestEntryPrompts';
 import { assertLectureCaseGenerationEnabled } from '@/features/reader/skim/lectureCaseRetirement';
-import { READING_MEDIA_INSTRUCTION, readingMediaSchema, parseReadingMedia } from '@/features/reader/skim/readingAids';
+import { readingMediaSchema, parseReadingMedia, parseReadingResponse } from '@/features/reader/skim/readingAids';
+import { readingVisualInstruction, readingVisualMode, type ReadingVisualMode } from '@/features/reader/skim/readingVisuals';
+import { termTeachingInstruction, type TermTeaching } from '@/features/reader/skim/termLesson';
+import { fallbackTermGroups, planTermGroups } from '@/features/reader/skim/termPlan';
+import type { ReadingTerm } from '@/features/reader/skim/termPrompt';
 import { STUDY_TERMS_INSTRUCTION, studyTermsSchema } from '@/features/reluctant/studyTerms';
 import { prepareUnderstandingSource } from '@/features/reader/understanding/understandingSource';
 import { understandingBlocks, TOPIC_SELECTION_RULES, normalizeTopicSelection } from '@/features/reader/understanding/topicSelection';
@@ -97,6 +101,47 @@ function generateSkimTurn(params: GenerateContentParameters, model?: ReadingMode
     ? generateReadingContent(withCurrentOutputLanguage(params), { readingModel: model })
     : readingAI.models.generateContent(params);
 }
+
+export async function generateReadingTermGroups(terms: ReadingTerm[], model?: ReadingModel, signal?: AbortSignal) {
+  try {
+    return await planTermGroups(terms, async prompt => {
+      signal?.throwIfAborted();
+      const response = await generateSkimTurn({
+        model: 'gemini-3.8-flash',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: { groups: { type: Type.ARRAY, items: { type: Type.ARRAY, maxItems: '3', items: { type: Type.INTEGER } } } },
+            required: ['groups'],
+          },
+          maxOutputTokens: 1024,
+          abortSignal: signal,
+        },
+      }, model);
+      signal?.throwIfAborted();
+      return response.text ?? '';
+    });
+  } catch (error) {
+    if (signal?.aborted || isAbortLikeError(error)) throw error;
+    const code = (error as {code?: string})?.code;
+    if (code && !['invalid_request', 'invalid_response', 'incomplete'].includes(code)) throw error;
+    return fallbackTermGroups(terms);
+  }
+}
+
+function withReadingVisuals<T extends { properties: object; required: string[] }>(base: T, mode: ReadingVisualMode) {
+  if (mode === 'off') return base;
+  const required = mode === 'requested';
+  return {
+    ...base,
+    properties: { ...base.properties, aids: { ...readingMediaSchema.aids, ...(required ? { minItems: '1' } : {}) } },
+    required: required ? [...base.required, 'aids'] : base.required,
+  };
+}
+
+const repairDiagram = '学生明确要求图解。上次没有可显示的图，请补一张符合 aids 格式、有原文依据的图解。优先用 2–6 个节点的示意，不能编造原图。保留完整文字讲解。';
 
 export interface TaskHugResponse {
   message: string;
@@ -3677,6 +3722,8 @@ export async function chatWithSkimAdaptiveTutor(
   readingOptions?: {
     readingModel?: ReadingModel;
     visualAids?: boolean;
+    visualMode?: ReadingVisualMode;
+    termTeaching?: TermTeaching;
     readingScope?: { pageStart: number; pageEnd: number; cropped: boolean };
     skimGranularity?: 'fine' | 'standard' | 'coarse';
     studyMapBriefing?: string;
@@ -3728,7 +3775,9 @@ ${scope.cropped ? `附件为裁剪后的 PDF：附件第 1 页对应应用内第
 到所选范围末尾停下，告诉用户这一部分已讲完，返回目录或由用户决定下一步，不自动进入下一分段。
 ` : '';
     const withMedia = mode === 'reading' && readingOptions?.visualAids === true;
-    const systemInstruction = baseSystemInstruction + scopeInstruction + (withMedia ? READING_MEDIA_INSTRUCTION : '');
+    const visualMode = withMedia ? readingOptions?.visualMode ?? readingVisualMode(newMessage) : 'off';
+    const systemInstruction = baseSystemInstruction + scopeInstruction
+      + (withMedia ? termTeachingInstruction(readingOptions?.termTeaching) + readingVisualInstruction(visualMode) : '');
 
     contents.push({
       role: 'user',
@@ -3783,16 +3832,31 @@ ${scope.cropped ? `附件为裁剪后的 PDF：附件第 1 页对应应用内第
     });
     contents.push({ role: 'user', parts: currentParts });
 
-    const response = await generateSkimTurn({
+    const run = () => generateSkimTurn({
       model: 'gemini-3.8-flash',
       contents,
       config: {
         systemInstruction,
-        ...(withMedia ? {responseMimeType: 'application/json', responseSchema: {type: Type.OBJECT, properties: {messageMarkdown:{type:Type.STRING}, ...readingMediaSchema}, required:['messageMarkdown']}} : {}),
+        ...(withMedia ? {responseMimeType: 'application/json', responseSchema: withReadingVisuals({
+          type: Type.OBJECT, properties: { messageMarkdown: {type:Type.STRING} }, required:['messageMarkdown'],
+        }, visualMode)} : {}),
         ...(abortSignal ? { abortSignal } : {})
       }
     }, readingOptions?.readingModel);
 
+    const response = await run();
+    if (withMedia) {
+      const parse = (raw: string) => parseReadingResponse(raw, scope?.pageStart ?? 1,
+        scope?.pageEnd ?? Number.MAX_SAFE_INTEGER, docContent.startsWith('data:application/pdf'));
+      let {text, media} = parse(response.text ?? '');
+      if (visualMode === 'requested' && !media.aids?.length) {
+        abortSignal?.throwIfAborted();
+        currentParts.push({ text: repairDiagram });
+        ({text, media} = parse((await run()).text ?? ''));
+        if (!media.aids?.length) media = { unavailable: true };
+      }
+      return JSON.stringify({ messageMarkdown: text, ...(visualMode === 'off' ? {} : media) });
+    }
     if (mode === 'reading' && !response.text?.trim()) {
       throw new Error(localizeText('这轮领读没有返回内容，请重试。', 'This reading turn was empty. Please try again.'));
     }
@@ -3821,6 +3885,8 @@ type ContinuousLectureReadingOptions = {
 
 export interface GenerateContinuousLectureTurnInput {
   readingModel?: ReadingModel;
+  visualMode?: ReadingVisualMode;
+  termTeaching?: TermTeaching;
   docContent: string;
   history: ChatMessage[];
   newMessage: string;
@@ -3864,7 +3930,6 @@ export interface GenerateLegacyRecordExplanationVariantInput {
 const SKIM_EXPLANATION_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    ...readingMediaSchema,
     responseKind: { type: Type.STRING, enum: ['explanation', 'transition'] },
     messageMarkdown: { type: Type.STRING },
     spineItems: {
@@ -3892,7 +3957,6 @@ const SKIM_EXPLANATION_RESPONSE_SCHEMA = {
 const SKIM_EXPLANATION_VARIANT_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    ...readingMediaSchema,
     messageMarkdown: { type: Type.STRING },
     coveredSpineItemIds: { type: Type.ARRAY, items: { type: Type.STRING } },
     deferredSpineItemIds: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -3929,7 +3993,7 @@ const normalizeSkimExplanationSpine = (value: unknown): SkimExplanationSpineItem
   });
 };
 
-const parseContinuousLectureTurnDraft = (raw: string, start = 1, end = Number.MAX_SAFE_INTEGER, figures = false): SkimExplanationTurnDraft => {
+const parseContinuousLectureTurnDraft = (raw: string, start = 1, end = Number.MAX_SAFE_INTEGER, figures = false, visualMode: ReadingVisualMode = 'off'): SkimExplanationTurnDraft => {
   let parsed: Record<string, unknown> = {};
   try {
     parsed = parseJsonObject(raw);
@@ -3937,7 +4001,7 @@ const parseContinuousLectureTurnDraft = (raw: string, start = 1, end = Number.MA
     // 返回可校验的空草稿，让调用方携带错误反馈自动修复一次。
   }
   return {
-    readingMedia: parseReadingMedia(parsed, typeof parsed.messageMarkdown === 'string' ? parsed.messageMarkdown.trim() : '', start, end, figures),
+    readingMedia: visualMode === 'off' ? {} : parseReadingMedia(parsed, typeof parsed.messageMarkdown === 'string' ? parsed.messageMarkdown.trim() : '', start, end, figures),
     responseKind: parsed.responseKind === 'transition' ? 'transition' : 'explanation',
     messageMarkdown: typeof parsed.messageMarkdown === 'string' ? parsed.messageMarkdown.trim() : '',
     spineItems: normalizeSkimExplanationSpine(parsed.spineItems),
@@ -3947,7 +4011,7 @@ const parseContinuousLectureTurnDraft = (raw: string, start = 1, end = Number.MA
   };
 };
 
-const parseContinuousLectureVariantDraft = (raw: string, start = 1, end = Number.MAX_SAFE_INTEGER, figures = false): SkimExplanationVariantDraft => {
+const parseContinuousLectureVariantDraft = (raw: string): SkimExplanationVariantDraft => {
   let parsed: Record<string, unknown> = {};
   try {
     parsed = parseJsonObject(raw);
@@ -3955,7 +4019,7 @@ const parseContinuousLectureVariantDraft = (raw: string, start = 1, end = Number
     // 同上：结构失败进入一次修复，不覆盖已有版本。
   }
   return {
-    readingMedia: parseReadingMedia(parsed, typeof parsed.messageMarkdown === 'string' ? parsed.messageMarkdown.trim() : '', start, end, figures),
+    readingMedia: {},
     messageMarkdown: typeof parsed.messageMarkdown === 'string' ? parsed.messageMarkdown.trim() : '',
     coveredSpineItemIds: asStringArray(parsed.coveredSpineItemIds),
     deferredSpineItemIds: asStringArray(parsed.deferredSpineItemIds),
@@ -4031,7 +4095,9 @@ const appendAuxiliaryContinuousLectureContext = (
 export const generateContinuousLectureTurn = async (
   input: GenerateContinuousLectureTurnInput,
 ): Promise<SkimExplanationTurnDraft> => {
+  const visualMode = input.visualMode ?? readingVisualMode(input.newMessage);
   const run = async (validationFeedback?: string): Promise<SkimExplanationTurnDraft> => {
+    input.abortSignal?.throwIfAborted();
     const recordScope = input.readingOptions?.recordScope;
     const documentParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
       { text: `【主材料】下面是当前普通${recordScope ? '分段式' : '整段式'} Lecture 的主 PDF。所有讲解、骨架和页码必须以它为准。` },
@@ -4076,22 +4142,30 @@ export const generateContinuousLectureTurn = async (
       model: 'gemini-3.8-flash',
       contents,
       config: {
-        systemInstruction: (input.docType === 'HUMANITIES' ? HUMANITIES_SYSTEM_PROMPT : STEM_SYSTEM_PROMPT) + READING_MEDIA_INSTRUCTION,
+        systemInstruction: (input.docType === 'HUMANITIES' ? HUMANITIES_SYSTEM_PROMPT : STEM_SYSTEM_PROMPT)
+          + termTeachingInstruction(input.termTeaching) + readingVisualInstruction(visualMode),
         responseMimeType: 'application/json',
-        responseSchema: SKIM_EXPLANATION_RESPONSE_SCHEMA,
+        responseSchema: withReadingVisuals(SKIM_EXPLANATION_RESPONSE_SCHEMA, visualMode),
         ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
       },
     }, input.readingModel);
-    return parseContinuousLectureTurnDraft(response.text || '', input.pageStart, input.pageEnd, input.docContent.startsWith('data:application/pdf'));
+    return parseContinuousLectureTurnDraft(response.text || '', input.pageStart, input.pageEnd, input.docContent.startsWith('data:application/pdf'), visualMode);
   };
 
   let draft = await run();
-  let validation = validateSkimExplanationTurnDraft(draft, input.depth, input.pageStart, input.pageEnd);
-  if (!validation.valid) {
-    draft = await run(validation.errors.join('\n'));
-    validation = validateSkimExplanationTurnDraft(draft, input.depth, input.pageStart, input.pageEnd);
+  const errors = () => {
+    const validation = validateSkimExplanationTurnDraft(draft, input.depth, input.pageStart, input.pageEnd);
+    return input.termTeaching === 'group' && draft.responseKind !== 'explanation'
+      ? [...validation.errors, '请实际讲解当前组，返回 responseKind=explanation 和相应的完整骨架。'] : validation.errors;
+  };
+  const needsDiagram = () => visualMode === 'requested' && !draft.readingMedia?.aids?.length;
+  const feedback = [...errors(), ...(needsDiagram() ? [repairDiagram] : [])];
+  if (feedback.length) {
+    draft = await run(feedback.join('\n'));
+    const remaining = errors();
+    if (remaining.length) throw new Error('连接式讲解校验失败：' + remaining.join('；'));
+    if (needsDiagram()) draft.readingMedia = { unavailable: true };
   }
-  if (!validation.valid) throw new Error(`连接式讲解校验失败：${validation.errors.join('；')}`);
   return draft;
 };
 
@@ -4104,7 +4178,7 @@ const buildSkimRewriteInstruction = (contentType: SkimContentType | undefined, l
 沿用上面的论文/文章解读方法，不改成 Lecture 模板。保留原讲解的论证顺序、证据和限定条件，只改变解释部分的表达方式。
 已有作者原话的译文引用块须原样保留，不能改成比喻或 AI 转述；引用块之外再补解释或类比，明确区分作者的话和你的解释。
 以本轮提供的已有讲解、内容骨架和页码为边界，不增加范围外事实，不删减重要论证，不重新输出全文梗概。
-` : lectureInstruction) + READING_MEDIA_INSTRUCTION;
+` : lectureInstruction) + readingVisualInstruction('off');
 };
 
 /**
@@ -4231,7 +4305,7 @@ export const generateContinuousLectureVariant = async (
         ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
       },
     }, input.readingModel);
-    return parseContinuousLectureVariantDraft(response.text || '', input.pageStart, input.pageEnd, input.docContent.startsWith('data:application/pdf'));
+    return parseContinuousLectureVariantDraft(response.text || '');
   };
 
   let draft = await run();

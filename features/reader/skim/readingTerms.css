@@ -1,3 +1,7 @@
+.reader-term-next {
+  margin: 16px 0 0; padding-top: 10px; border-top: 1px solid var(--reader-line);
+  color: var(--reader-muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere;
+}
 .passage-toolbar .passage-term,
 .reader-term-switch, .reader-term-list button, .reader-term-compose, .reader-term-sources summary {
   display: inline-flex; align-items: center; gap: 5px; cursor: pointer;

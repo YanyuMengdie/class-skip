@@ -32,11 +32,10 @@ export const readingMediaSchema = {
     }, required:['kind','title','afterText','caption'],
   } },
 };
+/** Shared format only. This turn's request decides whether diagrams are allowed or required. */
 export const READING_MEDIA_INSTRUCTION = `
-【按需辅助表达，不改变领读方法、深度、范围或推进节奏】
-在同一响应中可选提供 aids。messageMarkdown 保持完整独立可读，保留正文中的重要信息和必要的英文原词，用 Markdown 加粗关键术语，不附词解表。
-先判断当前 module/part 和本条消息哪些内容真的需要视觉帮助。aids 可以为空；不设每个 module/part 的配图任务，不重复历史已经讲清的图。最多 3 项是上限，不是目标，通常 0–1 项。过渡、简短追问一般不需要图。
-只有比较关键区别、梳理复杂关系，或重要原图承载了关键证据时才选用。图多、占页多不等于重要。装饰图、重复图和背景细节可不讲；只需一句的图在正文带过。
+【图解格式，不改变领读范围或推进节奏】
+图解只通过 aids 提供，最多 3 项。正文不插入图片链接、ASCII 图、Mermaid 或 HTML。每张图只解释当前难点，配合白话告诉读者先看哪里、发生了什么，以及如何理解原句。
 kind: flow=因果/步骤（必须真有顺序）；parallel=一个来源并行产生多个结果；cycle=最后一项确实反馈第一项；structure=组成或层级（不是时间顺序）；compare=对照同一维度；figure=主 PDF 的真实重要图。
 每项 title<=100字，afterText 必须逐字复制本次 messageMarkdown 某段最后一句（含标点，不包含 Markdown 标记，<=300字），紧接该段展示；caption<=500字，准确说明关系或证据边界。不要写“点击下一步”，所有内容默认展开。
 flow/parallel/cycle/structure 使用 2–6 个 nodes，label<=100字、detail<=300字、link<=100字。parallel 的第一项为共同来源，其他项为同时分支；cycle 最后一项必须写 link 说明它到第一项的反馈；structure 第一项是整体，后面每项的 parent 是前面某节点的从 0 开始索引（parent < 本节点索引），用于表示属于谁。其余关系不填 parent。

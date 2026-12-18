@@ -133,6 +133,8 @@ export interface ChatMessage {
   isQuiz?: boolean; // Flag for Phase 2 intercepts
   /** 领读：标记该助手回复由正式开始/继续产生，即使它没有输出可解析的标题。 */
   skimReadingFormal?: boolean;
+  skimTermLesson?: import('./features/reader/skim/termLesson').TermLessonStep;
+  skimTermLessonEnd?: boolean;
   /** 领读：本条正式讲解在“领读目录”中的一个或多个可跳转位置。 */
   skimReadingAnchors?: SkimReadingMessageAnchor[];
   /** 备考台：仅 model 消息；有快照时优先按 chunk 协议解析链钮 */
