@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, FileText, Loader2, MoreHorizontal, X } from 'lucide-react';
 import { MobileReadingSheet, MobileReadingToolsContext } from './MobileReadingTools';
 import { renderPdfPagePreview } from '@/lib/pdf/pdfUtils';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
+import { DocumentSearch, SearchButton, type SearchDocument } from '../document-search/DocumentSearch';
+import type { SearchHit } from '../document-search/search';
 
 export function MobileReader({
   title,
@@ -18,6 +20,8 @@ export function MobileReader({
   children,
   file,
   sourcePage,
+  documentSearch,
+  currentPage = 1,
   onSourcePage,
   onCloseSource,
 }: {
@@ -34,6 +38,8 @@ export function MobileReader({
   children: React.ReactNode;
   file: File | null;
   sourcePage: number | null;
+  currentPage?: number;
+  documentSearch?: SearchDocument;
   onSourcePage: (page: number) => void;
   onCloseSource: () => void;
 }) {
@@ -43,6 +49,18 @@ export function MobileReader({
   useEffect(() => { setToolsOpen(false); }, [activeIndex, title]);
   const [image, setImage] = useState('');
   const [sourceError, setSourceError] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [target, setTarget] = useState<SearchHit | null>(null);
+  const sourceBody = useRef<HTMLDivElement>(null);
+  const showSearch = (open: boolean) => {
+    if (open && sourcePage == null) onSourcePage(currentPage);
+    setFinding(open);
+  };
+  useEffect(() => {
+    if (sourcePage == null) setFinding(false);
+    setTarget(hit => hit?.page === sourcePage ? hit : null);
+  }, [sourcePage, documentSearch?.documentKey]);
+  useEffect(() => { sourceBody.current?.scrollTo(0, 0); }, [target, sourcePage]);
   useEffect(() => {
     if (!file || sourcePage == null) return;
     let active = true;
@@ -63,6 +81,7 @@ export function MobileReader({
     <div className="mobile-reading mobile-reader">
       <header className="mobile-reader-top">
         <span className="mobile-reader-short-title" data-preserve-language="true">{title.replace(/\.pdf$/i, '')}</span>
+        {documentSearch && <SearchButton open={finding} toggle={() => showSearch(true)}/>}
         <button type="button" onClick={() => setToolsOpen(true)} aria-label={text('打开领读工具', 'Open reading tools')} aria-haspopup="dialog"><MoreHorizontal size={20}/></button>
       </header>
       <MobileReadingSheet open={toolsOpen} onClose={() => setToolsOpen(false)} title={text('领读工具', 'Reading tools')}>
@@ -96,21 +115,29 @@ export function MobileReader({
         )}
       </main>
       </MobileReadingToolsContext.Provider>
-      {sourcePage != null && (
+      {(sourcePage != null || documentSearch) && (
         <section
           className="mobile-source"
+          style={sourcePage == null ? { display: 'none' } : undefined}
           role="dialog"
-          aria-modal="true"
+          aria-modal={sourcePage != null}
           aria-label={text('查看原文', 'Original PDF')}
         >
           <header className="mobile-header">
             <FileText size={20} />
             <strong>{text(`原文第 ${sourcePage} 页`, `Original page ${sourcePage}`)}</strong>
+            {documentSearch && <SearchButton open={finding} toggle={() => showSearch(!finding)}/>}
             <button onClick={onCloseSource} aria-label={text('回到解析', 'Back to reading')}>
               <X size={20} />
             </button>
           </header>
-          <div className="mobile-source-body">
+          {documentSearch && <DocumentSearch key={documentSearch.documentKey} document={documentSearch}
+            page={sourcePage ?? currentPage} open={finding && sourcePage != null} onOpenChange={showSearch} onTarget={setTarget}/>}
+          <div className="mobile-source-body" ref={sourceBody}>
+            {target?.source === 'note' && target.page === sourcePage && <div key={target.noteId} className="mobile-found-note">
+              <b>{text('便签', 'Note')} {target.noteNumber}</b>
+              <p data-preserve-language="true">{target.text}</p>
+            </div>}
             {sourceError ? (
               <p role="alert">
                 {text(
@@ -125,12 +152,12 @@ export function MobileReader({
             )}
           </div>
           <footer>
-            <button onClick={() => onSourcePage(sourcePage - 1)} disabled={sourcePage <= 1}>
+            <button onClick={() => onSourcePage(sourcePage! - 1)} disabled={!sourcePage || sourcePage <= 1}>
               <ChevronLeft />
               {text('上一页', 'Previous')}
             </button>
             <button onClick={onCloseSource}>{text('回到解析', 'Back to reading')}</button>
-            <button onClick={() => onSourcePage(sourcePage + 1)}>
+            <button onClick={() => onSourcePage(sourcePage! + 1)} disabled={sourcePage === documentSearch?.slides.length}>
               {text('下一页', 'Next')}
               <ChevronRight />
             </button>

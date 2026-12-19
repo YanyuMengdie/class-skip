@@ -281,9 +281,17 @@
   overflow: auto;
   padding: 16px;
   display: flex;
-  align-items: flex-start;
-  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
 }
+.mobile-source-body > * { flex: none; }
+.mobile-found-note { width: 100%; max-width: 850px; padding: 12px; border-radius: 6px; background: #fffbe6; border: 1px solid #e1bc76; }
+.mobile-found-note p { margin: 5px 0 0; }
+.mobile-reading .reader-find-trigger span { display: none; }
+.mobile-source .reader-document-search { padding: 6px 10px; }
+.mobile-source .reader-find-options button { min-height: 34px; }
+.mobile-source .reader-find-row input[type=search] { font-size: 16px; }
 .mobile-source-body img {
   width: 100%;
   max-width: 850px;

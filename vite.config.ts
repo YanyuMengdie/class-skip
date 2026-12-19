@@ -1,4 +1,5 @@
 import path from 'path';
+import { readerOcrAssets } from './scripts/readerOcrAssets';
 import { companionChat } from './server/companionChat';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -101,6 +102,7 @@ export default defineConfig(({ mode }) => {
         host: '127.0.0.1',
       },
       plugins: [
+        readerOcrAssets(),
         companionChat(),
         { name: 'class-skip-little-reading', configureServer(server) {
           const handler = littleReadingHandler({ key: () => loadEnv(mode, path.resolve(__dirname), '').GEMINI_API_KEY || '',

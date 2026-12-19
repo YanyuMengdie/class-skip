@@ -2,9 +2,12 @@ import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { Image as ImageIcon, Coffee, X, Download, StickyNote, GripHorizontal, Minus, Plus, Scaling, Move, Bold, ZoomIn, ZoomOut, Maximize2, ChevronDown, Loader2, Sparkles } from 'lucide-react';
 import { Slide, SlideAnnotation } from '@/types';
 import { plainTextToHtmlWithSupSub } from '@/features/reader/lib/textUtils';
+import { DocumentSearch, SearchButton, type SearchDocument } from '../document-search/DocumentSearch';
+import type { SearchHit } from '../document-search/search';
 import './slideViewer.css';
 
 interface SlideViewerProps {
+  documentSearch?: SearchDocument;
   slide: Slide | undefined;
   annotations: SlideAnnotation[];
   onAddAnnotation: (text: string, x: number, y: number) => void;
@@ -40,6 +43,7 @@ const richAnnotationClassName = [
 ].join(' ');
 
 export const SlideViewer: React.FC<SlideViewerProps> = ({ 
+  documentSearch,
   slide, 
   annotations = [], 
   onAddAnnotation, 
@@ -55,6 +59,15 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const targetNoteRef = useRef<HTMLDivElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [target, setTarget] = useState<SearchHit | null>(null);
+  const targetId = searchOpen && target?.page === slide?.pageNumber ? target?.noteId : undefined;
+  useEffect(() => { setSearchOpen(false); setTarget(null); }, [documentSearch?.documentKey]);
+  useEffect(() => {
+    if (!searchOpen || target?.page !== slide?.pageNumber) setTarget(null);
+  }, [searchOpen, slide?.pageNumber, target]);
   const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
   const [imageSize, setImageSize] = useState<{ source: string; width: number; height: number } | null>(null);
   
@@ -101,6 +114,25 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
   }, [isImmersive, Boolean(slide)]);
 
   const currentImageSize = imageSize?.source === slide?.imageUrl ? imageSize : null;
+  useLayoutEffect(() => {
+    if (!target || !searchOpen || target.page !== slide?.pageNumber || !currentImageSize) return;
+    const viewer = viewerRef.current;
+    const content = contentRef.current;
+    if (!viewer || !content) return;
+    const scroller = isImmersive ? viewer : content;
+    const note = targetNoteRef.current;
+    if (!note) {
+      scroller.scrollTo(0, 0);
+      return;
+    }
+    const top = content.getBoundingClientRect().top + scroller.scrollTop;
+    const rect = note.getBoundingClientRect();
+    const visible = viewer.getBoundingClientRect().bottom - top;
+    scroller.scrollTo({
+      top: rect.top + scroller.scrollTop - top - Math.max(0, (visible - rect.height) / 2),
+      left: rect.left + scroller.scrollLeft - viewer.getBoundingClientRect().left - Math.max(0, (viewer.clientWidth - rect.width) / 2),
+    });
+  }, [target, slide, searchOpen, currentImageSize, contentSize, zoom, isImmersive]);
   const fittedSize = currentImageSize && contentSize.width > 0 && contentSize.height > 0
     ? (() => {
         const scale = Math.min(contentSize.width / currentImageSize.width, contentSize.height / currentImageSize.height);
@@ -368,7 +400,8 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
   
   return (
     <div 
-        className={containerClasses}
+        ref={viewerRef}
+        className={containerClasses + (searchOpen ? ' has-document-search' : '')}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
         onDragOver={handleDragOver}
@@ -377,9 +410,11 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
     >
       {/* Original-page tools stay outside the image and annotation coordinate layer. */}
       {slide && (
+        <div className="reader-pdf-header">
           <div className="editorial-pdf-tools" role="group" aria-label="原文工具">
               <div className="editorial-pdf-source-label"><span>原文</span><span className="editorial-pdf-page-label">第 {slide.pageNumber} 页</span></div>
               <div className="editorial-pdf-tool-actions">
+                {documentSearch && <SearchButton open={searchOpen} toggle={() => setSearchOpen(!searchOpen)}/>}
                 {isImmersive && (
                     <div className="editorial-pdf-zoom" role="group" aria-label="原文缩放">
                       <button type="button" onClick={handleZoomOut} title="缩小原文" aria-label="缩小原文"><ZoomOut className="w-4 h-4" /></button>
@@ -404,6 +439,9 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                 </button>
               </div>
           </div>
+          {documentSearch && <DocumentSearch key={documentSearch.documentKey} document={documentSearch}
+            page={slide.pageNumber} open={searchOpen} onOpenChange={setSearchOpen} onTarget={setTarget}/>}
+        </div>
       )}
 
       {isDragOver && (
@@ -450,7 +488,9 @@ export const SlideViewer: React.FC<SlideViewerProps> = ({
                 return (
                 <div
                     key={note.id}
-                    className={`absolute rounded-lg shadow-lg border backdrop-blur-sm flex flex-col group transition-[background-color,box-shadow,border-color] ${
+                    data-note-id={note.id}
+                    ref={targetId === note.id ? targetNoteRef : undefined}
+                    className={`${targetId === note.id ? 'is-search-target ' : ''}absolute rounded-lg shadow-lg border backdrop-blur-sm flex flex-col group transition-[background-color,box-shadow,border-color] ${
                         isActive 
                             ? 'z-50 shadow-2xl ring-2 ring-blue-400 border-amber-300' 
                             : 'z-20 hover:z-30 border-amber-200/50'

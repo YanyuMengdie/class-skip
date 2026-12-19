@@ -4026,8 +4026,21 @@ const App: React.FC = () => {
     />
   );
 
+  const documentSearch = slides.length && !isOpeningStudyFile && !isProcessingFile && openedPdfFile.current?.type === 'application/pdf'
+    ? {
+        documentKey: slides[0].id,
+        slides, pageTexts: pdfPageTexts, annotations,
+        pdfFile: isMobileReader ? openedPdfFile.current : undefined,
+        onJumpToPage: (page: number) => {
+          handleJumpToPage(page - 1);
+          if (isMobileReader) setMobileSourcePage(page);
+        },
+      }
+    : undefined;
+
   const commonSlideViewer = (
     <SlideViewer
+      documentSearch={documentSearch}
       slide={currentSlide}
       annotations={currentSlide ? (annotations[currentSlide.id] || []) : []}
       onAddAnnotation={handleAddAnnotation}
@@ -4661,6 +4674,7 @@ const App: React.FC = () => {
           busy={skimActiveLoading || isOpeningStudyFile || refreshingReading || remoteReadingBusy} loading={isOpeningStudyFile}
           onBack={() => { void saveCurrentStudyProgress(); setShellMode('dashboard'); }} onFull={() => void changeReaderDevice()}
           status={!online ? uiText('离线 · 待同步', 'Offline · sync pending') : storageError || (isSyncing ? uiText('待同步…', 'Sync pending…') : isLocalUser(user) ? uiText('本机记录', 'On this device') : uiText('已同步', 'Synced'))}
+          documentSearch={documentSearch} currentPage={currentIndex + 1}
           file={openedPdfFile.current} sourcePage={mobileSourcePage} onSourcePage={page => setMobileSourcePage(Math.max(1, Math.min(slides.length, page)))} onCloseSource={() => setMobileSourcePage(null)}>
           {storageError && <div role="alert" className="px-4 py-2 text-sm bg-amber-50 text-amber-900 flex flex-wrap gap-2">
             <button disabled={recoveryBusy || liveReadingContext.current.busy} onClick={() => void retryStudySave()} className="underline">{uiText('重试同步', 'Retry sync')}</button>
