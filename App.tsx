@@ -611,11 +611,13 @@ const App: React.FC = () => {
     })),
     [updateActiveSkimSession]
   );
-  const handleOpenSkimRecord = useCallback((cardId: string) => {
+  const mapMessageJump = useRef<{ cardId:string; messageId:string } | null>(null);
+  const handleOpenSkimRecord = useCallback((cardId: string, page?: number, messageId?: string) => {
     const deck = activeSkim.recordDeck;
     const card = deck?.cards[cardId];
     if (!deck || !card) return;
-    setCurrentIndex(Math.max(0, Math.min((card.lastPage || card.pageStart) - 1, Math.max(0, slides.length - 1))));
+    mapMessageJump.current = messageId ? { cardId, messageId } : null;
+    setCurrentIndex(Math.max(0, Math.min((page || card.lastPage || card.pageStart) - 1, Math.max(0, slides.length - 1))));
     setSkimRecordDeck(previous => {
       if (!previous) return previous;
       const previousCard = previous.activeCardId && previous.activeCardId !== cardId
@@ -649,18 +651,6 @@ const App: React.FC = () => {
     });
     setSkimStage('reading');
   }, [activeSkim.recordDeck, setSkimRecordDeck, setSkimStage, slides.length]);
-  const handleFocusSkimRecord = useCallback((cardId: string) => {
-    setSkimRecordDeck(previous => {
-      const card = previous?.cards[cardId];
-      if (!previous || !card) return previous;
-      if (previous.activeCardId === cardId && previous.selectedModuleIndex === card.moduleIndex) return previous;
-      return {
-        ...previous,
-        activeCardId: cardId,
-        selectedModuleIndex: card.moduleIndex,
-      };
-    });
-  }, [setSkimRecordDeck]);
   const handleReturnToSkimRecordShelf = useCallback(() => {
     setSkimRecordDeck(previous => {
       if (!previous) return previous;
@@ -4301,6 +4291,7 @@ const App: React.FC = () => {
           pdfPanelPercent={readingPdfPercent}
           onPdfPanelPercentChange={isMobileReader ? undefined : setReadingPdfPercent}
           onOpenRecord={handleOpenSkimRecord}
+          mapMessageJump={mapMessageJump}
           externalBusy={remoteReadingBusy || refreshingReading || recoveryBusy}
           beforeReadingTurn={async () => {
             const baseline = remoteReadingVersion.current;
@@ -5435,11 +5426,13 @@ const App: React.FC = () => {
           >
               <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
                   {isRecordShelfVisible && activeSkim.recordDeck ? (
-                    <SkimRecordShelf renderPractice={renderPractice}
+                    <SkimRecordShelf key={activeSkim.id} renderPractice={renderPractice}
                       deck={activeSkim.recordDeck}
-                      pageThumbnails={pageThumbnails}
+                      route={activeSkim.readingRoute}
+                      title={fileName}
+                      busy={skimActiveLoading || remoteReadingBusy || refreshingReading || recoveryBusy}
+                      onEnrich={setSkimReadingRoute}
                       onOpenRecord={handleOpenSkimRecord}
-                      onFocusRecord={handleFocusSkimRecord}
                     />
                   ) : commonSlideViewer}
                   {renderVideoOverlay()}

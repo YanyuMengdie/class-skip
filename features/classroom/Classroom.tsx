@@ -32,6 +32,10 @@ import {RecallPractice} from './RecallPractice';
 import {Clapperboard} from 'lucide-react';
 import {animateAnswer,asksForAnimation} from './animation/requests';
 import type {AnimationRoute} from './animation/types';
+import {Map as MapIcon} from 'lucide-react';
+import {ClassroomMap} from './ClassroomMap';
+import {mapKey} from './roomMap';
+import {finishTeaching,lessonPosition,teachingMap,type MapRequest} from './mapProgress';
 
 const AnimationStudio=React.lazy(()=>import('./animation/AnimationStudio'));
 
@@ -75,6 +79,11 @@ export default function Classroom({owner,files,language,back,source}:Props){
   const store=useMemo(()=>classroomStore(owner),[owner]);
   const [rooms,setRooms]=useState<Room[]>([]);
   const [room,setRoom]=useState<Room>(emptyRoom);
+  const [mapOpen,setMapOpen]=useState(false);
+  const selectionKey=useMemo(()=>mapKey(room.docs,language),[room.docs,language]);
+  const route=room.learningMaps?.[selectionKey];
+  const path=useMemo(()=>lessonPosition(room.messages,selectionKey,route),[room.messages,selectionKey,route]);
+  const following=path.main?.message.teaching?.follow;
   const [surface,setSurface]=useState<'paper'|'preview'|'recall'|'animation'>('paper');
   const [animation,setAnimation]=useState<AnimationRoute>({kind:'demo',id:'bio'});
   const [anchor,setAnchor]=useState<{id:string}>();
@@ -179,6 +188,7 @@ export default function Classroom({owner,files,language,back,source}:Props){
     showPane('reader');setLookup({q});
   }
   function switchRoom(next:Room){
+    setMapOpen(false);
     setAnimation({kind:'demo',id:'bio'});
     setSurface('paper');setAnchor(undefined);
     next=migrate({...next,preferred:'auto',view:'page'});setSetup(undefined);setSolo(undefined);
@@ -214,7 +224,7 @@ export default function Classroom({owner,files,language,back,source}:Props){
   },[room.messages,room.id,visible('talk'),preview]);
   useEffect(()=>{
     function escape(e:KeyboardEvent){
-      if(e.key!=='Escape')return;
+      if(e.key!=='Escape'||mapOpen)return;
       if(setup)setSetup(undefined);
       else if(solo||surface==='preview')backToPaper();
       else if(library)setLibrary(false);
@@ -224,7 +234,7 @@ export default function Classroom({owner,files,language,back,source}:Props){
       else setMobile('talk');
     }
     window.addEventListener('keydown',escape);return ()=>window.removeEventListener('keydown',escape);
-  },[library,max,panel,setup,solo,surface,paused]);
+  },[library,max,panel,setup,solo,surface,paused,mapOpen]);
   function backToPaper(){
     if(paused)freeze(false);
     setSolo(undefined);setSurface('paper');setSeek(undefined);
@@ -351,15 +361,23 @@ export default function Classroom({owner,files,language,back,source}:Props){
     setSetup(undefined);if(!board)showPane('board');setSurface('paper');setSolo(b.id);
     setRoom(r=>insertBlock(r,b,ids));
   }
-  async function send(raw:string,example=false,region?:LectureSelection,handout?:NoteRequest,spec?:StudySpec){
+  function teachFromMap(action:MapRequest){
+    if(blocked)return;
+    setMapOpen(false);
+    showPane('talk');
+    const text=action.follow?t('从学习地图的「'+action.node.title+'」开始讲。','Teach from “'+action.node.title+'” on the map.')
+      :t('单独讲讲「'+action.node.title+'」，保留主线。','Explain “'+action.node.title+'” as a side question.');
+    void send(text,false,undefined,undefined,undefined,action);
+  }
+  async function send(raw:string,example=false,region?:LectureSelection,handout?:NoteRequest,spec?:StudySpec,mapRequest?:MapRequest){
     const request=raw.trim();
     const chosen=handout&&!request.includes(noteDraft(handout))?{...handout,action:'ask' as const}:handout;
-    const task=example||chosen?.action==='quiz'?undefined:spec??studyIntent(request);
+    const task=example||mapRequest||chosen?.action==='quiz'?undefined:spec??studyIntent(request);
     // Old canvas commands must not silently edit a hidden layout.
     const work=task?.task==='organize'?undefined:task;
     setProgress('');
     if(!request||!ready||upload)return;
-    if(!example&&!busy&&!work&&!region&&!handout&&asksForAnimation(request)){
+    if(!example&&!mapRequest&&!busy&&!work&&!region&&!handout&&asksForAnimation(request)){
       const refer=/这个|这段|刚才|上面|上一条|this|that/i.test(request)?[...turns.values()].at(-1):undefined;
       const route=animateAnswer(refer);
       if(route.kind==='create')animate({...route,request});
@@ -378,17 +396,20 @@ export default function Classroom({owner,files,language,back,source}:Props){
     freeze(false);setLive(undefined);setSeek(undefined);
     const start=example?emptyRoom():room;
     if(example){switchRoom(start);setPanel(false);}
-    const intent=turnIntent(request,'auto',chosen?.action);
+    const intent=mapRequest?'chat':turnIntent(request,'auto',chosen?.action);
     const ink=intent==='board'&&(chosen?.action==='ink'||/手写|边讲边画|handwriting/i.test(request));
     const wantsBoard=example||!!work||intent!=='chat';
-    const turn=direct(start,request);
+    const turn=direct(start,mapRequest?(mapRequest.follow?'你来带我复习所有讲义':'单独讲解'):request,
+      Date.now(),!!route&&!!path.main&&!region&&!chosen&&!work);
+    const target=mapRequest??(turn.direction==='resume'&&following&&path.next&&!region&&!chosen&&!work&&intent==='chat'
+      ?{node:path.next,follow:true}:undefined);
     const next:Room={...start,guidance:turn.guidance,preferred:'auto',view:'page',name:start.name||request.slice(0,30),
-      draft:'',messages:[...start.messages,...(interrupted?[{role:'system' as const,text:'已打断上一段，保留完成的板书。'}]:[]),
+      draft:mapRequest?start.draft:'',messages:[...start.messages,...(interrupted?[{role:'system' as const,text:'已打断上一段，保留完成的板书。'}]:[]),
         {role:'user',text:request,cite:region?{doc:region.doc,name:region.name,page:region.page,quote:region.text.slice(0,120)}:
           handout?{doc:handout.doc,name:handout.name,page:handout.page,quote:'',
             note:{entryId:handout.entryId,index:handout.index}}:undefined}]};
     if(wantsBoard&&!board)setMax(undefined);
-    setRoom(wantsBoard?withPane(next,'board'):next);
+    setRoom(wantsBoard?withPane(next,'board'):mapRequest?withPane(next,'talk'):next);
     try{
       const lesson=intent==='chat'&&!work&&!region&&!chosen?teachingScope(start,turn):start;
       const books=await Promise.all(lesson.docs.filter(d=>d.enabled).map(async doc=>{
@@ -400,14 +421,16 @@ export default function Classroom({owner,files,language,back,source}:Props){
       const tutor=example||work?undefined:reviewContext(start,books,turn);
       if(tutor?.requestedLectureUnavailable)throw Error('这节课的范围里没有可用的讲义，请核对讲次与勾选的资料。');
       const revisit=tutor?.revisit;
-      if(revisit&&intent==='chat'&&!region&&!chosen&&!interrupted&&
+      if(revisit&&!target&&intent==='chat'&&!region&&!chosen&&!interrupted&&
         /^(?:继续教学主线，接着上次停下的地方，讲下一步。|继续(?:主线|安排|带我复习)?|下一步|continue|next)[。！.!]?$/i.test(request)){
         const at=Date.now();
         setRoom(r=>r.id===start.id?offerRecall(r,revisit,at,language):r);
         return;
       }
-      const pages=excerpts(books,[turn.guidance?.active?start.plan[start.step]:'',start.board.find(b=>b.id===start.focus)?.title,request].join(' '));
+      const pages=excerpts(books,[target?.node.title??(turn.guidance?.active?start.plan[start.step]:''),start.board.find(b=>b.id===start.focus)?.title,request].join(' '));
       const context=includeVisible(lesson,books,pages,compact||visible('reader'),region,chosen);
+      if(route&&!example&&!work&&intent!=='quiz'&&['guide','resume','answer'].includes(turn.direction))
+        context.learningMap=teachingMap(route,path.main,target,books,pages,turn.direction==='answer');
       if(books.length&&!Object.keys(pages).length&&!context.regionImage&&!context.lectureNote&&!work?.ids&&work?.task!=='organize'&&work?.task!=='merge')throw Error('这些讲义没有文字层，请在原文里框选或选择整页提问。');
       if(work){
         const apply=await runStudy(start,request,work,pages,language,context,ctl.signal,s=>{if(!ctl.signal.aborted)setProgress(s);});
@@ -420,7 +443,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
       }
       const first=Object.values(pages).find(p=>p.text.length>=40);
       if(first&&chosen?.action!=='quiz')setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
-      const seq=example?demo:teach({...lesson,preferred:ink?'ink':'auto'},request,pages,language,ctl.signal,context,intent,
+      const instruction=mapRequest?t('讲解我选中的地图知识点。','Explain my selected map topic.'):request;
+      const seq=example?demo:teach({...lesson,preferred:ink?'ink':'auto'},instruction,pages,language,ctl.signal,context,intent,
         tutor?{...tutor,revisit:undefined}:undefined);
       let last=0,openedPreview=false;
       let sheetId=start.board.find(b=>b.id===start.focus&&b.kind==='ink'&&!b.locked)?.id;
@@ -469,6 +493,10 @@ export default function Classroom({owner,files,language,back,source}:Props){
           }
         }
       }
+      if(!example&&!ctl.signal.aborted&&intent!=='quiz'){
+        setRoom(r=>r.id===start.id?finishTeaching(r,next.messages.length,selectionKey,turn.direction,target?.follow,
+          !!mapRequest&&!mapRequest.follow):r);
+      }
     }catch(e){
       if(!ctl.signal.aborted){
         if(region||handout||work){
@@ -497,6 +525,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
       {!compact&&<button className="nb-only" aria-pressed={wide} onClick={()=>{setPanel(false);setMax(wide?undefined:'board');}}>
         {wide?<Minimize2 size={15}/>:<Maximize2 size={15}/>}{wide?'返回分栏':'只看白板'}
       </button>}
+      <button className="cr-study-link cr-map-link" aria-label={t('学习地图','Learning map')} title={t('学习地图','Learning map')}
+        disabled={blocked&&!route} onClick={()=>setMapOpen(true)}><MapIcon size={16}/><span>{t('学习地图','Learning map')}</span></button>
       <button className="cr-study-link" onClick={()=>setSetup({type:'quiz'})}><Check size={15}/>Quiz</button>
       <button className="cr-study-link" onClick={()=>setSetup({type:'flashcard'})}><Layers size={15}/>Flashcard</button>
       <button onClick={()=>{setPanel(true);setLibrary(true);}} disabled={blocked}><FolderOpen size={16}/>{t('资料','PDFs')} {enabled.length}</button>
@@ -523,6 +553,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
             <input type="checkbox" disabled={blocked} checked={d.enabled} onChange={()=>setRoom(r=>({...r,docs:r.docs.map(x=>x.id===d.id?{...x,enabled:!x.enabled}:x)}))}/>
             <span title={d.name}>{d.name}</span><small>{d.count}p</small>
           </label>)}</div>
+          {!!enabled.length&&<button className="cr-solid" disabled={blocked&&!route} onClick={()=>setMapOpen(true)}>
+            <MapIcon size={16}/>{t('学习地图','Learning map')} · {enabled.length} {t('份讲义','lectures')}</button>}
           <p>勾选的讲义按页检索文字。取消勾选不会清除历史对话和板书。</p>
           <div className="cr-row"><strong>{t('我的课堂','History')}</strong><button disabled={blocked} onClick={()=>switchRoom(emptyRoom())}>＋ 新建</button></div>
           <div className="cr-history">{rooms.map(r=><div key={r.id} className={room.id===r.id?'current':''}>
@@ -544,7 +576,11 @@ export default function Classroom({owner,files,language,back,source}:Props){
             {max==='talk'?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>
           <button aria-label="收起对话" onClick={()=>closePane('talk')}><X size={16}/></button>
         </div>}
-        {!!room.plan.length&&room.guidance?.active&&<details className="cr-plan">
+        {!!route&&path.main&&<div className="cr-main-point">
+          <button onClick={()=>setMapOpen(true)}><MapIcon size={15}/><span>{t('主线 · ','Main · ')}{path.position.mainLabel}</span></button>
+          {!!path.position.detourLabel&&<button onClick={()=>trace(path.main!.index)}>{t('回到主线','Back to main')}</button>}
+        </div>}
+        {!following&&!!room.plan.length&&room.guidance?.active&&<details className="cr-plan">
           <summary>教学计划　{room.step+1} / {room.plan.length}　·　{room.plan[room.step]}</summary>
           {room.plan.map((p,i)=><button key={i} onClick={()=>void send('请从教学计划的第 '+(i+1)+' 步开始：'+p)}>
             {i===room.step?<ChevronRight size={15}/>:i+1} {p}</button>)}
@@ -558,7 +594,7 @@ export default function Classroom({owner,files,language,back,source}:Props){
               {!enabled.length&&<button className="cr-solid" disabled={blocked} onClick={()=>setLibrary(true)}><FolderOpen size={17}/>选择讲义</button>}
               {!!enabled.length&&<>
                 <button disabled={blocked} className="cr-solid" onClick={()=>void send('你来带我复习，先规划主线，再讲第一小步。')}><Sparkles size={16}/>老师带我复习</button>
-                <button disabled={blocked} onClick={()=>void send('跨讲义找出重要概念的联系，帮我画一张关系图。')}><Network size={16}/>串起知识点</button>
+                <button disabled={blocked} onClick={()=>setMapOpen(true)}><MapIcon size={16}/>{enabled.length>1?t('用学习地图串起讲义','Connect lectures'):t('打开学习地图','Open learning map')}</button>
                 <button disabled={blocked} onClick={()=>void send('先考我一道应用选择题，等我回答后再讲。')}><Check size={16}/>先考我</button>
               </>}
               <button disabled={blocked} onClick={()=>void send('示例课 · 共情和慈悲',true)}><Play size={15}/>体验示例课</button>
@@ -586,7 +622,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
           {error&&<div role="alert" className="cr-alert">{error}
             <button onClick={()=>setError('')}><X size={15}/></button></div>}
           {!!room.messages.length&&!busy&&<div className="cr-next">
-            {room.plan.length||room.guidance?.active
+            {following&&!path.next?<button onClick={()=>setMapOpen(true)}><MapIcon size={13}/>{t('回顾主线','Review map')}</button>
+              :room.plan.length||room.guidance?.active||path.main
               ? <button onClick={()=>void send('继续教学主线，接着上次停下的地方，讲下一步。')}><Play size={13}/>继续主线</button>
               : <button onClick={()=>void send('你来带我复习，先规划主线，再讲第一小步。')}><Sparkles size={13}/>老师带我复习</button>}
             <button onClick={()=>void send('用一个简单的例子再讲一遍刚才的重点。')}>换个例子</button>
@@ -677,5 +714,14 @@ export default function Classroom({owner,files,language,back,source}:Props){
     </div>}
     {setup&&<StudyMenu room={room} config={setup} busy={blocked} close={()=>setSetup(undefined)} cards={makeCards}
       show={id=>show(id)} create={(message,spec)=>{setSetup(undefined);void send(message,false,undefined,undefined,spec);}}/>}
-  </div></StudyHost.Provider></RequestNote.Provider></FindLecture.Provider></LectureNotesProvider>;
+  </div>
+  {mapOpen&&<ClassroomMap key={room.id+selectionKey} docs={room.docs} language={language} read={store.read}
+    busy={blocked} route={route} progress={path} teach={teachFromMap}
+    save={map=>setRoom(r=>r.id===room.id&&mapKey(r.docs,language)===selectionKey
+      ?{...r,learningMaps:{...r.learningMaps,[selectionKey]:map}}:r)}
+    close={()=>setMapOpen(false)}
+    select={()=>{setMapOpen(false);setPanel(true);}}
+    open={cite=>{setMapOpen(false);openSource(cite);}}
+    trace={i=>{setMapOpen(false);trace(i);}}/>}
+  </StudyHost.Provider></RequestNote.Provider></FindLecture.Provider></LectureNotesProvider>;
 }

@@ -15,6 +15,12 @@ import { Type, type GenerateContentParameters } from "@google/genai";
 import { generateReadingContent } from "@/services/readingAstraClient";
 import { ChatMessage, StudyMap, Prerequisite, QuizData, DocType, PersonaSettings, StudyGuideContent, StudyGuideFormat, TurtleSoupPuzzle, MindMapNode, MindMapMultiResult, MindMapEvaluateResult, LSAPContentMap, LSAPKnowledgeComponent, LogicAtom, DisciplineBand, LearnerMood, UrgencyBand, LearnerTurnQuality, TutorScaffoldingContext, KCScopedTutorContext, MultiKCScopedTutorContext, ExamMaterialLink, RetrievedChunk, ExamReviewScope, SkimContentType, SkimAuxiliaryMaterialRole, SkimAuxiliaryUseMode, SkimReadingRoute, SkimReadingRouteNode, SkimExplanationDepth, SkimExplanationStyle, SkimExplanationState, SkimExplanationSpineItem, SkimModuleTakeaway, LearnerProfileNotebook, ProfileNotebookUpdateSuggestion, StudyWitnessSession, JointReviewMaterialRole, LectureStructuredNotes, LectureTranscriptSegment, LectureNoteEvidence, LectureTeacherSignalKind, TinyStudyEntry, TinyStudyEntryType, LectureCaseManifest, LectureCaseSuitabilityReport, LectureCasePlan, LectureCaseEpisode, LectureCaseProgress, LectureCaseTurnResult, LectureCasePageDisposition, LectureCaseContentUnit } from "@/types";
 import { buildDialogueTeachingSystemPrompt } from "@/data/disciplineTeachingProfiles";
+import {
+  applyLectureMap, checkMapBranches, lectureMapEnrichmentSchema, lectureMapFields,
+  lectureMapInstruction, lectureMapTurnSchema, lectureNodeFields, lectureOutline,
+  lectureParentField, lectureTurnInstruction, readLectureMapTurn, readMapHeader, readMapNode,
+  type LectureMapContext, type RawMapHeader, type RawMapNode,
+} from '@/features/learningMap/readerGeneration';
 import { buildScaffoldingTurnDirective, getScaffoldingSystemAddendum } from "@/data/scaffoldingPrompt";
 import { heuristicQuality } from "@/lib/exam/scaffoldingClassifier";
 import { CLASSIFIER_PROMPT, STEM_SYSTEM_PROMPT, HUMANITIES_SYSTEM_PROMPT, PAPER_COMPANION_PROMPT, ARTICLE_COMPANION_PROMPT } from "@/lib/prompts/systemPrompts";
@@ -3885,6 +3891,7 @@ type ContinuousLectureReadingOptions = {
 
 export interface GenerateContinuousLectureTurnInput {
   readingModel?: ReadingModel;
+  mapContext?: LectureMapContext;
   visualMode?: ReadingVisualMode;
   termTeaching?: TermTeaching;
   docContent: string;
@@ -3954,6 +3961,11 @@ const SKIM_EXPLANATION_RESPONSE_SCHEMA = {
   required: ['responseKind', 'messageMarkdown', 'spineItems', 'coveredSpineItemIds', 'deferredSpineItemIds', 'pageRefs'],
 };
 
+const LECTURE_READING_RESPONSE_SCHEMA = {
+  ...SKIM_EXPLANATION_RESPONSE_SCHEMA,
+  properties: { ...SKIM_EXPLANATION_RESPONSE_SCHEMA.properties, mapTurn: lectureMapTurnSchema },
+};
+
 const SKIM_EXPLANATION_VARIANT_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -3993,14 +4005,17 @@ const normalizeSkimExplanationSpine = (value: unknown): SkimExplanationSpineItem
   });
 };
 
-const parseContinuousLectureTurnDraft = (raw: string, start = 1, end = Number.MAX_SAFE_INTEGER, figures = false, visualMode: ReadingVisualMode = 'off'): SkimExplanationTurnDraft => {
+const parseContinuousLectureTurnDraft = (
+  raw: string, start = 1, end = Number.MAX_SAFE_INTEGER, figures = false,
+  visualMode: ReadingVisualMode = 'off', turn?: GenerateContinuousLectureTurnInput,
+): SkimExplanationTurnDraft => {
   let parsed: Record<string, unknown> = {};
   try {
     parsed = parseJsonObject(raw);
   } catch {
     // 返回可校验的空草稿，让调用方携带错误反馈自动修复一次。
   }
-  return {
+  const draft: SkimExplanationTurnDraft = {
     readingMedia: visualMode === 'off' ? {} : parseReadingMedia(parsed, typeof parsed.messageMarkdown === 'string' ? parsed.messageMarkdown.trim() : '', start, end, figures),
     responseKind: parsed.responseKind === 'transition' ? 'transition' : 'explanation',
     messageMarkdown: typeof parsed.messageMarkdown === 'string' ? parsed.messageMarkdown.trim() : '',
@@ -4009,6 +4024,11 @@ const parseContinuousLectureTurnDraft = (raw: string, start = 1, end = Number.MA
     deferredSpineItemIds: asStringArray(parsed.deferredSpineItemIds),
     pageRefs: asPageArray(parsed.pageRefs),
   };
+  if (turn) {
+    const position = readLectureMapTurn(parsed.mapTurn, draft, turn.mapContext);
+    if (position) draft.mapTurn = turn.termTeaching ? { ...position, kind: 'detour' } : position;
+  }
+  return draft;
 };
 
 const parseContinuousLectureVariantDraft = (raw: string): SkimExplanationVariantDraft => {
@@ -4096,6 +4116,7 @@ export const generateContinuousLectureTurn = async (
   input: GenerateContinuousLectureTurnInput,
 ): Promise<SkimExplanationTurnDraft> => {
   const visualMode = input.visualMode ?? readingVisualMode(input.newMessage);
+  const trackPosition = input.turnIntent !== 'knowledge-extraction-feedback';
   const run = async (validationFeedback?: string): Promise<SkimExplanationTurnDraft> => {
     input.abortSignal?.throwIfAborted();
     const recordScope = input.readingOptions?.recordScope;
@@ -4129,7 +4150,8 @@ export const generateContinuousLectureTurn = async (
         recordScope,
         validationFeedback,
         input.style,
-      );
+      )
+      + (trackPosition ? lectureTurnInstruction + '\n' + (input.mapContext?.text ?? '') : '');
     const currentParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [{ text: finalMessage }];
     (input.userImagesBase64 ?? []).forEach((image) => {
       const [prefix, data] = image.split(',');
@@ -4145,11 +4167,12 @@ export const generateContinuousLectureTurn = async (
         systemInstruction: (input.docType === 'HUMANITIES' ? HUMANITIES_SYSTEM_PROMPT : STEM_SYSTEM_PROMPT)
           + termTeachingInstruction(input.termTeaching) + readingVisualInstruction(visualMode),
         responseMimeType: 'application/json',
-        responseSchema: withReadingVisuals(SKIM_EXPLANATION_RESPONSE_SCHEMA, visualMode),
+        responseSchema: withReadingVisuals(trackPosition ? LECTURE_READING_RESPONSE_SCHEMA : SKIM_EXPLANATION_RESPONSE_SCHEMA, visualMode),
         ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
       },
     }, input.readingModel);
-    return parseContinuousLectureTurnDraft(response.text || '', input.pageStart, input.pageEnd, input.docContent.startsWith('data:application/pdf'), visualMode);
+    return parseContinuousLectureTurnDraft(response.text || '', input.pageStart, input.pageEnd,
+      input.docContent.startsWith('data:application/pdf'), visualMode, trackPosition ? input : undefined);
   };
 
   let draft = await run();
@@ -4330,7 +4353,7 @@ export const generateContinuousLectureVariant = async (
   return draft;
 };
 
-type RawSkimRouteNode = {
+type RawSkimRouteNode = RawMapNode & {
   kind?: string;
   index?: number;
   title?: string;
@@ -4341,7 +4364,7 @@ type RawSkimRouteNode = {
   children?: RawSkimRouteNode[];
 };
 
-type RawSkimRoutePayload = {
+type RawSkimRoutePayload = RawMapHeader & {
   title?: string;
   nodes?: RawSkimRouteNode[];
 };
@@ -4394,16 +4417,22 @@ const routeChildKindForContentType = (contentType: SkimContentType): SkimReading
 
 const normalizeSkimRouteNode = (
   node: RawSkimRouteNode,
-  contentType: SkimContentType,
+  options: SkimRouteOptions,
   index: number,
-  parentId?: string
+  parentId?: string,
 ): SkimReadingRouteNode => {
+  const { contentType } = options;
   const isChild = Boolean(parentId);
   const expectedKind = isChild ? routeChildKindForContentType(contentType) : routeTopKindForContentType(contentType);
   const id = parentId ? `${parentId}-part-${index}` : `route-${contentType}-${index}`;
-  const pageStart = normalizeRoutePageNumber(node.pageStart);
-  const pageEnd = normalizeRoutePageNumber(node.pageEnd);
-  const pageLabel =
+  const invalidRange = contentType === 'lecture' && (
+    [node.pageStart, node.pageEnd].some(page => page != null && (!Number.isSafeInteger(page)
+      || page < (options.pageStart ?? 1) || page > (options.pageEnd ?? Number.MAX_SAFE_INTEGER)))
+    || (node.pageStart != null && node.pageEnd != null && node.pageStart > node.pageEnd)
+  );
+  const pageStart = invalidRange ? undefined : normalizeRoutePageNumber(node.pageStart);
+  const pageEnd = invalidRange ? undefined : normalizeRoutePageNumber(node.pageEnd);
+  const pageLabel = invalidRange ? undefined :
     typeof node.pageLabel === 'string' && node.pageLabel.trim()
       ? node.pageLabel.trim()
       : pageStart && pageEnd
@@ -4415,13 +4444,16 @@ const normalizeSkimRouteNode = (
   const children = Array.isArray(node.children)
     ? node.children
         .slice(0, 8)
-        .map((child, childIndex) => normalizeSkimRouteNode(child, contentType, childIndex + 1, id))
+        .map((child, childIndex) => normalizeSkimRouteNode(child, {
+          ...options, pageStart: pageStart ?? options.pageStart, pageEnd: pageEnd ?? options.pageEnd,
+        }, childIndex + 1, id))
     : undefined;
 
   return {
     id,
     kind: expectedKind,
     index,
+    ...(contentType === 'lecture' ? readMapNode(node, isChild ? undefined : index) : {}),
     title: normalizeRouteTitle(node.title, isChild ? `Part ${index}` : `Module ${index}`),
     ...(pageStart ? { pageStart } : {}),
     ...(pageEnd ? { pageEnd } : {}),
@@ -4431,18 +4463,23 @@ const normalizeSkimRouteNode = (
   };
 };
 
-const buildSkimRoutePrompt = (options: {
+type SkimRouteOptions = {
   contentType: SkimContentType;
+  docType: DocType;
   moduleCount?: number;
   skimPace?: 'module' | 'part';
   pageStart?: number;
   pageEnd?: number;
+  /** Original PDF page corresponding to the first page of the attached document. */
+  sourcePageStart?: number;
   pageRangeLabel?: string;
   studyMapBriefing?: string;
   strictPageRanges?: boolean;
   pageIndexedText?: string;
   validationFeedback?: string;
-}): string => {
+};
+
+const buildSkimRoutePrompt = (options: SkimRouteOptions): string => {
   const {
     contentType,
     moduleCount,
@@ -4459,7 +4496,9 @@ const buildSkimRoutePrompt = (options: {
 - 如果用户指定模块数(${moduleCount ?? '未指定'}),顶层 Module 数量必须严格贴近/等于该数量。
 - 每个 Module 下可以有 1-4 个 Part,数量按内容自然决定,绝对不要假设每个 Module 都只有 2 个 Part。
 - Part 页码范围必须落在对应 Module 页码范围内。
-- 如果学习地图提供了模块标题和页码,优先沿用它,但要补出自然 Part。`;
+- 如果学习地图提供了模块标题和页码,优先沿用它,但要补出自然 Part。保留原目录 title，另外写思路图的 mapTitle。
+- index 从 1 顺序递增。每个 Module 和 Part 都要给出可核对的应用内起止页，单页填相同页码。以原 PDF 为准，不把封面后的印刷页号当作 PDF 页号。
+${lectureMapInstruction}`;
 
   const paperInstruction = `
 你正在为一篇论文 / paper 生成"可导航领读路线"。
@@ -4482,23 +4521,29 @@ const buildSkimRoutePrompt = (options: {
 - 只记录正式主线结构,不要记录用户插队提问、追问、重讲请求。
 - ${strictPageRanges
     ? '页码是创建分段的硬数据，必须使用下面“逐页原文”标注的应用内页码，禁止估算、使用幻灯片印刷页码或跳过空白页。顶层分段必须无缺页、无重叠地连续覆盖整个指定范围；有子段时，子段也必须连续覆盖所属分段。一页包含多个小节时把它们归入同一分段，避免重复覆盖；不要为凑数量切断同页论证。'
-    : '页码尽量准确;不确定时允许近似,但不要编造不存在的页码。'}
+    : contentType === 'lecture'
+      ? '请对照附件逐页定位，所有页码限于选定范围。不确定的页码不要猜测。'
+      : '页码尽量准确;不确定时允许近似,但不要编造不存在的页码。'}
 - title 使用应用当前输出语言，必要时保留原文术语。
 - summary ${strictPageRanges ? '写两句简短梗概：第一句说明本段讲什么，第二句说明它在本次选定材料中的作用。' : '只写一句短说明,不要长篇解释。'}
 - 输出必须是 JSON object,形如:
 {
-  "title": "整份材料标题",
+  "title": "整份材料标题",${contentType === 'lecture' ? `
+  "mapQuestion": "本讲要解决的具体问题？",
+  "mapLayout": "sequence",` : ''}
   "nodes": [
     {
       "kind": "module",
       "index": 1,
-      "title": "Module 标题",
+      "title": "Module 标题",${contentType === 'lecture' ? `
+      "mapTitle": "关键想法",
+      "relation": "从具体现象提出问题",` : ''}
       "pageStart": 1,
       "pageEnd": 6,
       "pageLabel": "1-6 页",
       "summary": "这一段在主线中的作用",
       "children": [
-        { "kind": "part", "index": 1, "title": "Part 标题", "pageStart": 1, "pageEnd": 3, "pageLabel": "1-3 页", "summary": "短说明" }
+        { "kind": "part", "index": 1, "title": "Part 标题", ${contentType === 'lecture' ? '"mapTitle": "小节想法", "relation": "指出其中的矛盾", ' : ''}"pageStart": 1, "pageEnd": 3, "pageLabel": "1-3 页", "summary": "短说明" }
       ]
     }
   ]
@@ -4506,7 +4551,7 @@ const buildSkimRoutePrompt = (options: {
 
 当前材料类型: ${contentType}
 当前页码范围: ${pageRangeLabel || '整份材料'}
-${options.pageStart && options.pageEnd ? `本次附件已按所选范围提供。附件第 1 页对应应用内第 ${options.pageStart} 页；最终范围必须为应用内第 ${options.pageStart}-${options.pageEnd} 页（原 PDF 页码，非书内印刷页码）。` : ''}
+${options.pageStart && options.pageEnd ? `附件第 1 页对应应用内第 ${options.sourcePageStart ?? options.pageStart} 页；最终范围必须为应用内第 ${options.pageStart}-${options.pageEnd} 页（原 PDF 页码，非书内印刷页码）。` : ''}
 目录粒度: ${skimPace === 'part' ? '较细；较长的章节/主题下补出有明确页码的自然小段' : '较粗；优先呈现完整章节/主题'}。短材料可只有一个分段，不为凑数切碎内容。
 ${contentType === 'lecture' ? lectureInstruction : contentType === 'paper' ? paperInstruction : articleInstruction}
 
@@ -4518,25 +4563,18 @@ ${strictPageRanges && pageIndexedText?.trim() ? `\n【逐页原文与唯一页�
 
 export const generateSkimReadingRoute = async (
   docContent: string,
-  options: {
-    contentType: SkimContentType;
-    docType: DocType;
-    moduleCount?: number;
-    skimPace?: 'module' | 'part';
-    pageStart?: number;
-  pageEnd?: number;
-  pageRangeLabel?: string;
-    studyMapBriefing?: string;
-    strictPageRanges?: boolean;
-    pageIndexedText?: string;
-    validationFeedback?: string;
-  }
+  options: SkimRouteOptions,
 ): Promise<SkimReadingRoute | null> => {
   try {
     const contentPart = getContentPart(docContent);
     const prompt = buildSkimRoutePrompt(options);
     const childKind = routeChildKindForContentType(options.contentType);
     const topKind = routeTopKindForContentType(options.contentType);
+    const lecture = options.contentType === 'lecture';
+    const requiredNode = options.strictPageRanges
+      ? ['kind', 'index', 'title', 'pageStart', 'pageEnd', 'pageLabel', 'summary']
+      : lecture ? ['title', 'pageStart', 'pageEnd', 'summary'] : ['title'];
+    if (lecture) requiredNode.push('mapTitle', 'relation');
 
     const response = await readingAI.models.generateContent({
       model: 'gemini-3.8-flash',
@@ -4555,6 +4593,7 @@ export const generateSkimReadingRoute = async (
           type: Type.OBJECT,
           properties: {
             title: { type: Type.STRING },
+            ...(lecture ? lectureMapFields : {}),
             nodes: {
               type: Type.ARRAY,
               items: {
@@ -4567,6 +4606,7 @@ export const generateSkimReadingRoute = async (
                   pageEnd: { type: Type.INTEGER },
                   pageLabel: { type: Type.STRING },
                   summary: { type: Type.STRING },
+                  ...(lecture ? { ...lectureNodeFields, ...lectureParentField } : {}),
                   children: {
                     type: Type.ARRAY,
                     items: {
@@ -4579,20 +4619,17 @@ export const generateSkimReadingRoute = async (
                         pageEnd: { type: Type.INTEGER },
                         pageLabel: { type: Type.STRING },
                         summary: { type: Type.STRING },
+                        ...(lecture ? lectureNodeFields : {}),
                       },
-                      required: options.strictPageRanges
-                        ? ['kind', 'index', 'title', 'pageStart', 'pageEnd', 'pageLabel', 'summary']
-                        : ['title'],
+                      required: requiredNode,
                     },
                   },
                 },
-                required: options.strictPageRanges
-                  ? ['kind', 'index', 'title', 'pageStart', 'pageEnd', 'pageLabel', 'summary']
-                  : ['title'],
+                required: requiredNode,
               },
             },
           },
-          required: ['nodes'],
+          required: lecture ? ['nodes', 'mapQuestion', 'mapLayout'] : ['nodes'],
         },
       },
     });
@@ -4601,13 +4638,15 @@ export const generateSkimReadingRoute = async (
     if (!parsed?.nodes?.length) return null;
 
     const nodes = parsed.nodes
-      .map((node, index) => normalizeSkimRouteNode(node, options.contentType, index + 1));
+      .map((node, index) => normalizeSkimRouteNode(node, options, index + 1));
     if (nodes.length === 0) return null;
+    if (lecture) checkMapBranches(nodes);
 
     return {
       id: `skim-route-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       version: 1,
       kind: options.contentType,
+      ...(lecture ? readMapHeader(parsed) : {}),
       title: normalizeRouteTitle(parsed.title, options.contentType === 'lecture' ? '讲义领读路线' : options.contentType === 'paper' ? '论文领读路线' : '文章领读路线'),
       generatedAt: Date.now(),
       ...(options.pageRangeLabel ? { pageRangeLabel: options.pageRangeLabel } : {}),
@@ -4619,6 +4658,33 @@ export const generateSkimReadingRoute = async (
     // The reader owns retries and must distinguish provider failures from an
     // unusable route returned by the model. Never hide configuration errors.
     throw error;
+  }
+};
+
+/** Explicitly upgrade an existing outline without regenerating any of its reader records. */
+export const enrichLectureMap = async (
+  route: SkimReadingRoute,
+  language: AppLanguage | 'zh',
+): Promise<SkimReadingRoute> => {
+  const outputLanguage = language === 'zh' ? 'zh-CN' : language;
+  if (route.kind !== 'lecture' || !route.nodes.length) {
+    throw new Error(localizeText('请先生成讲义目录。', 'Create the lecture outline first.', outputLanguage));
+  }
+  const response = await generateReadingContent({
+    model: 'gemini-3.8-flash',
+    contents: JSON.stringify(lectureOutline(route)),
+    config: {
+      systemInstruction: `仅根据这份已保存的讲义目录整理思路，不能补写目录未提供的事实或假装已读原文。
+返回一个扁平 nodes 数组，包含每个 Module 和每个 Part，各出现一次。原样复制对应 id。不要新增、合并或改变目录。材料不足以形成可信问题时，返回空 nodes 数组。
+${lectureMapInstruction}`,
+      responseMimeType: 'application/json',
+      responseSchema: lectureMapEnrichmentSchema,
+    },
+  }, { outputLanguage });
+  try {
+    return applyLectureMap(route, parseJsonObject(response.text));
+  } catch {
+    throw new Error(localizeText('生成的主线与原目录不匹配，请重试。', 'The map did not match the saved outline. Please try again.', outputLanguage));
   }
 };
 

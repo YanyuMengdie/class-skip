@@ -117,7 +117,11 @@ export interface PassageNote {
   turns: { role: 'user' | 'model'; text: string }[];
 }
 
+/** The focus of a completed explanation. The main place stays put during questions. */
+export type SkimMapTurn = { kind: 'main' | 'detour'; topic: string; page?: number; nodeId?: string };
+
 export interface ChatMessage {
+  skimMapTurn?: SkimMapTurn | null;
   readingModel?: import('./shared/readingModels').ReadingModel;
   /** 新消息使用稳定 id；旧持久化消息缺省时由界面用 timestamp/index 兼容。 */
   id?: string;
@@ -718,6 +722,10 @@ export type SkimReadingRouteNodeKind =
   | 'paragraphGroup';
 
 export interface SkimReadingRouteNode {
+  mapTitle?: string;
+  mapSummary?: string;
+  relation?: string;
+  mapParentIndex?: number;
   id: string;
   kind: SkimReadingRouteNodeKind;
   index: number;
@@ -730,6 +738,8 @@ export interface SkimReadingRouteNode {
 }
 
 export interface SkimReadingRoute {
+  mapQuestion?: string;
+  mapLayout?: 'sequence' | 'parallel';
   id: string;
   version: 1;
   kind: SkimContentType;

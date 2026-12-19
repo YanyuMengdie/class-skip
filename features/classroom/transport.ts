@@ -9,7 +9,7 @@ export async function* teach(r:Room, request:string, pages:Record<string,Page>, 
   for await(const item of generate(prompt(r,request.slice(0,5000),pages,language,context,intent,tutor),signal)){
     const action=parseAction(item,pages);
     if(!action)continue;
-    if(action.kind==='plan'&&tutor&&!['guide','resume','plan'].includes(tutor.direction))continue;
+    if(action.kind==='plan'&&(context?.learningMap?.follow||tutor&&!['guide','resume','plan'].includes(tutor.direction)))continue;
     // Enforce the chosen turn even if a model or older backend emits extra
     // actions. In particular, a focus action also changes the visible board.
     if(intent==='quiz'||context?.lectureNote?.action==='quiz'){

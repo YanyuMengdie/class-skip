@@ -61,7 +61,8 @@ export function followSource(r:Room,cite?:Cite):Room{
 }
 
 type SourceContext={source:string;page:number;name:string;quote?:string};
-export type ReadingContext={reading?:SourceContext[]; selection?:SourceContext;regionImage?:string;lectureNote?:ReturnType<typeof includeNote>};
+export type ReadingContext={reading?:SourceContext[]; selection?:SourceContext;regionImage?:string;lectureNote?:ReturnType<typeof includeNote>;
+  learningMap?:ReturnType<typeof import('./mapProgress').teachingMap>};
 // Guarantee that an explicit crop and the two compared pages have addressable
 // source keys even on long decks where sampling would normally skip them.
 export function includeVisible(r:Room,books:{doc:Material;pages:string[]}[],pages:Record<string,Page>,visible:boolean,selection?:LectureSelection,note?:NoteRequest):ReadingContext{

@@ -6,6 +6,8 @@ import type {QuizPack} from './quizStudioModel';
 import type {Deck} from './flashDeckModel';
 import type {TurnIntent} from './turnIntent';
 import type {Guidance,reviewContext} from './tutoring';
+import type {LearningRoute} from '../learningMap/model';
+import type {TeachingMark} from './mapProgress';
 export type View = 'page' | 'canvas' | 'ink' | 'atlas';
 export type Material = {id:string; name:string; count:number; enabled:boolean; sessionId?:string};
 export type Book = {pages:string[]; file:File};
@@ -15,13 +17,14 @@ export type Visual = 'flow'|'map'|'table'|'bars'|'note'|'quiz'|'ink';
 export type Action = {
   kind:Visual|'say'|'plan'|'focus'; title:string; text:string; rows:string[][];
   view:View; target:string; cite?:Cite; refs?:Reference[];
-  topic?:string; experiment?:string; related?:string[];
+  topic?:string; experiment?:string; related?:string[]; taughtNode?:string;
 };
 export type Block = Action & {id:string; x:number; y:number; answer?:number; locked?:boolean; steps?:InkStep[];
   study?:QuizPack|Deck; originals?:string[]};
 export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; refs?:Reference[]; block?:string; stepId?:string;
-  topic?:string; at?:number; report?:boolean; revisit?:boolean};
+  topic?:string; at?:number; report?:boolean; revisit?:boolean; taughtNode?:string; teaching?:TeachingMark};
 export type Room = {
+  learningMaps?:Record<string,LearningRoute>;
   readerHash?:string;
   guidance?:Guidance;
   notebook?:import('./notebook').Notebook;
@@ -75,7 +78,7 @@ export function parseAction(raw:unknown, pages:Record<string,Page>):Action | und
   const kind=clip(a.kind) as Action['kind'], title=clip(a.title,240), text=clip(a.text);
   const rows:string[][]=Array.isArray(a.rows)?a.rows.slice(0,12).filter(Array.isArray).map(r=>r.slice(0,6).map(v=>clip(v,500))):[];
   const refs=references(raw,pages);
-  const base={title,text,rows,view:a.view==='canvas'?'canvas' as const:'page' as const,target:clip(a.target,64),cite:refs[0],refs,
+  const base={title,text,rows,view:a.view==='canvas'?'canvas' as const:'page' as const,target:clip(a.target,64),cite:refs[0],refs,taughtNode:clip(a.taughtNode,32)||undefined,
     topic:clip(a.topic,80)||undefined,experiment:clip(a.experiment,100)||undefined,
     related:Array.isArray(a.related)?a.related.slice(0,15).map(s=>clip(s,64)).filter(Boolean):undefined};
   switch (kind) {
@@ -123,7 +126,7 @@ export function actionDecoder() {
 export function applyAction(r:Room,a:Action,id:string,at?:number,report=false):Room {
   if(a.kind==='ink')return appendInk(r,a,id);
   if(a.kind==='plan') return {...r,plan:a.rows.map(row=>row[0]),step:Math.max(0,Math.min(a.rows.length-1,(Number.parseInt(a.text)||1)-1))};
-  if(a.kind==='say') return {...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite,refs:a.refs,topic:a.topic,at,report}]};
+  if(a.kind==='say') return {...r,messages:[...r.messages,{role:'teacher',text:a.text,cite:a.cite,refs:a.refs,topic:a.topic,at,report,taughtNode:a.taughtNode}]};
   const target=r.board.find(b=>b.id===a.target);
   if(a.kind==='focus') return target?{...r,focus:target.id}:r;
   const old=target?.locked||target?.kind==='ink'||target?.study||target?.kind==='quiz'?undefined:target;
@@ -131,7 +134,7 @@ export function applyAction(r:Room,a:Action,id:string,at?:number,report=false):R
     y:old?.y??Math.floor(r.board.length/2)*630};
   return {...r,view:r.preferred==='auto'?a.view:r.preferred,focus:block.id,
     board:old?r.board.map(b=>b.id===old.id?block:b):[...r.board,block],
-    messages:[...r.messages,{role:'teacher',text:a.title||a.text.slice(0,50),block:block.id}]};
+    messages:[...r.messages,{role:'teacher',text:a.title||a.text.slice(0,50),block:block.id,taughtNode:a.taughtNode,refs:a.refs,topic:a.topic||a.title}]};
 }
 
 export function prompt(r:Room, request:string, pages:Record<string,Page>,language:string,context?:ReadingContext,intent?:TurnIntent,tutor?:ReturnType<typeof reviewContext>) {

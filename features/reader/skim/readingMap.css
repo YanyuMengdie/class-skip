@@ -1,0 +1,32 @@
+.reading-map-dialog {
+  background: #fffefb;
+  border: 1px solid #d8dfd9;
+  border-radius: 18px;
+  box-shadow: 0 22px 72px #172a2533;
+  color: #203830;
+  width: min(1120px, 95vw);
+  height: min(940px, 91dvh);
+  max-width: 100vw;
+  max-height: 100dvh;
+  padding: 0;
+  margin: auto;
+  overflow: hidden;
+}
+.reading-map-dialog::backdrop { background: #16292265; }
+.reading-map-body, .reading-map-shell { height:100%; min-height:0; display:flex; flex-direction:column; }
+.reading-map-content { flex:1; min-width:0; min-height:0; }
+.reading-map-actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; max-width:100%; }
+.reading-map-action, .reading-map-actions .reading-map-action {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px;
+  border:1px solid #cddacf; border-radius:8px; background:#fffefb; padding:6px 11px; font-size:13px;
+  color:#28513f; font-weight:600; cursor:pointer; line-height:1.45;
+}
+.reading-map-action.primary,.reading-map-action:hover:not(:disabled) { color:#fff; background:#2e5746; border-color:#2e5746; }
+.reading-map-action:disabled { opacity:.6; cursor:default; }
+.reading-map-record-status { color:#426150; font-size:12px; font-weight:500; }
+.reading-map-error { color:#894713; background:#fff4dd; padding:7px 14px; font-size:13px; }
+.reading-map-empty { padding:20px; flex:1; display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap; }
+@media (max-width:640px) {
+  .reading-map-dialog { width:100vw; height:100dvh; border:0; border-radius:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .reading-map-action { min-height:42px; }
+}

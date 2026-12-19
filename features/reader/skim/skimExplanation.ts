@@ -8,11 +8,13 @@ import type {
   SkimExplanationStyle,
   SkimExplanationVariant,
   SkimExplanationVariantKey,
+  SkimMapTurn,
   SkimStudyStyle,
 } from '@/types';
 
 export interface SkimExplanationTurnDraft {
   readingMedia?: ReadingMedia;
+  mapTurn?: SkimMapTurn;
   responseKind: 'explanation' | 'transition';
   messageMarkdown: string;
   spineItems: SkimExplanationSpineItem[];

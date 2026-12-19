@@ -8,6 +8,8 @@ import { MobileReadingSheet, useMobileReadingTools } from '../mobile/MobileReadi
 import type { ReadingLease } from '@/services/readingPresence';
 import { isReadingStateFailure, readingStateFailure } from '@/services/readingSyncStatus';
 import { useRecordLabels } from './useRecordLabels';
+import { SkimRecordShelf, ReaderMapDialog, CloseReaderMap, type OpenRecord } from './SkimRecordShelf';
+import { readerRoute, readingTrace, readerIntent, readingMapContext, mapTurn, readingMessageId as getStableMessageId } from '@/features/learningMap/readerMap';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
 import { ReadingMessage } from './ReadingMessage';
 import { copyReadingFormula, pastedFormulaPrefix, ReadingFormulaPreview, splitFormulaDraft } from './readingFormula';
@@ -78,7 +80,8 @@ interface SkimPanelProps {
   mobile?: boolean;
   pdfPanelPercent?: number;
   onPdfPanelPercentChange?: (percent: number) => void;
-  onOpenRecord?: (id: string) => void;
+  onOpenRecord?: OpenRecord;
+  mapMessageJump?: React.MutableRefObject<{ cardId:string; messageId:string } | null>;
   externalBusy?: boolean;
   beforeReadingTurn?: () => Promise<ReadingLease>;
   persistReadingTurn?: () => Promise<void>;
@@ -321,10 +324,6 @@ type SkimRouteDisplayItem = {
 
 const createSkimMessageId = (): string => (
   `skim-message-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
-);
-
-const getStableMessageId = (message: ChatMessage, index: number): string => (
-  message.id ?? `legacy-skim-message-${message.timestamp || 0}-${index}`
 );
 
 const getReadingAnchorPrefix = (kind: SkimReadingAnchorKind, index: number): string => {
@@ -901,6 +900,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   pdfPanelPercent = 40,
   onPdfPanelPercentChange,
   onOpenRecord,
+  mapMessageJump,
   externalBusy = false,
   beforeReadingTurn,
   persistReadingTurn,
@@ -977,6 +977,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const understandingScope = `${readingSessionKey}:${studyStyle}:${activeRecordCard?.id ?? ''}`;
   const understandingScopeRef = useRef(understandingScope);
   understandingScopeRef.current = understandingScope;
+  const [mapScope, setMapScope] = useState<string | null>(null);
+  const mapOpen = mapScope === understandingScope && stage === 'reading';
+  useEffect(() => { setMapScope(null); }, [understandingScope,stage]);
   const understandingAnchor = understandingSelection?.scope === understandingScope
     ? messages.find((message, index) => getStableMessageId(message, index) === understandingSelection.messageId)
     : undefined;
@@ -1439,7 +1442,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         docType,
         moduleCount: skimContentType === 'lecture' ? selectedModuleCount : undefined,
         skimPace,
-        ...(skimContentType !== 'lecture' ? { pageStart: recordRangeStart, pageEnd: recordRangeEnd } : {}),
+        pageStart: recordRangeStart,
+        pageEnd: recordRangeEnd,
+        sourcePageStart: contentOverride ? recordRangeStart : 1,
         pageRangeLabel,
         studyMapBriefing: skimContentType === 'lecture' ? effectiveMap?.initialBriefing : undefined,
         ...(studyStyle === 'records' ? {
@@ -2020,6 +2025,41 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       if (latestRouteItem) handleJumpToRouteItem(latestRouteItem);
   };
 
+  const closeMap = () => setMapScope(null);
+  const loadMapRoute = async () => {
+    if (isGeneratingRoute || pageRangeError || externalBusy) return;
+    const scope = understandingScope;
+    const source = await buildPageRangeContentOverride();
+    if (scope === understandingScopeRef.current) await ensureSkimReadingRoute(source);
+  };
+  const openMap = () => {
+    setRouteOutlineOpen(false);
+    setReadingToolsOpen(false);
+    if (mobile) mobileTools?.close();
+    setMapScope(understandingScope);
+    if (!readingRoute?.nodes.length && studyStyle === 'continuous' && !isGeneratingRoute) void loadMapRoute();
+  };
+  const showMapMessage = (id: string, page?: number) => {
+    closeMap();
+    if (page && !mobile) onJumpToPage?.(page);
+    const container = chatContainerRef.current;
+    const element = messageRefs.current[id];
+    if (container && element) jumpToReadingMessage(container,element);
+  };
+  // Run after the stored reading scroll has been restored for this section.
+  useEffect(() => {
+    const jump = mapMessageJump?.current;
+    if (!jump || jump.cardId !== activeRecordCard?.id) return;
+    const frame = requestAnimationFrame(() => {
+      if (!mapMessageJump || mapMessageJump.current !== jump) return;
+      mapMessageJump.current = null;
+      const container = chatContainerRef.current;
+      const element = messageRefs.current[jump.messageId];
+      if (container && element) jumpToReadingMessage(container,element);
+    });
+    return () => cancelAnimationFrame(frame);
+  },[understandingScope,activeRecordCard?.id,mapMessageJump]);
+
   /** 仅在重开正式领读上下文时清空（编辑重发/显式 readingOptions 开场） */
   const resetReadingModuleArtifacts = () => {
       setModuleTakeaways(null);
@@ -2258,8 +2298,14 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           let response: string;
           let readingMedia: ReadingMedia | undefined;
           let explanationDraft: Awaited<ReturnType<typeof generateContinuousLectureTurn>> | null = null;
+          let completedTurn: ChatMessage['skimMapTurn'];
           if (usesConnectedLectureExplanation) {
+            const deck = activeRecordCard ? recordDeck : null;
+            const route = readerRoute(readingRoute,deck,language,lectureName || '');
+            const trace = readingTrace(route,messages,null,english);
+            const intent = action === 'resume' ? 'resume' : readerIntent(trimmed,shouldResetReadingArtifacts,!!termTeaching);
             explanationDraft = await generateContinuousLectureTurn({
+              mapContext: readingMapContext(route,trace,intent,activeRecordCard),
               readingModel,
               visualMode,
               termTeaching,
@@ -2279,6 +2325,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             });
             response = explanationDraft.messageMarkdown;
             readingMedia = explanationDraft.readingMedia;
+            completedTurn = isKnowledgeExtractionAnswer ? null : mapTurn(explanationDraft,intent,route,activeRecordCard,
+              termTeaching === 'group' ? turnLesson?.groups[turnLesson.index]?.labels.join('、') : undefined);
           } else {
             // 保留 paper/article 的解读方法，仅为 reading 添加可选图解元数据。
             response = await chatWithSkimAdaptiveTutor(
@@ -2303,7 +2351,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           const latestParentNumber = routeOutlineItems
             .filter((item) => isTopLevelReadingKind(item.kind))
             .at(-1)?.number ?? undefined;
-          const anchors = isFormalReadingAdvance
+          const mainReply = isFormalReadingAdvance && (!usesConnectedLectureExplanation || completedTurn?.kind === 'main');
+          const anchors = mainReply
             ? resolveFormalSkimReadingAnchors({
                 text: normalizedResponse,
                 messageId,
@@ -2321,10 +2370,11 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               text: normalizedResponse,
               ...(readingMedia ? { readingMedia } : {}),
               timestamp: Date.now(),
-              ...(termTeaching ? { skimReadingFormal: false } : {}),
+              ...(usesConnectedLectureExplanation ? { skimMapTurn: completedTurn ?? null } : {}),
+              ...(termTeaching || (usesConnectedLectureExplanation && !mainReply) ? { skimReadingFormal: false } : {}),
               ...(termTeaching === 'group' && turnLesson ? { skimTermLesson: termLessonStep(turnLesson) } : {}),
               ...(action === 'resume' || shouldResetReadingArtifacts ? { skimTermLessonEnd: true } : {}),
-              ...(isFormalReadingAdvance ? {
+              ...(mainReply ? {
                   skimReadingFormal: true,
                   skimReadingAnchors: anchors,
               } : {}),
@@ -2569,13 +2619,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     const cards = recordDeck.orderedCardIds.map((id) => recordDeck.cards[id]).filter(Boolean);
     const completedCount = cards.filter((card) => card.status === 'completed').length;
     const inProgressCount = cards.filter((card) => card.status === 'in_progress').length;
-    if (mobile) return <div className="mobile-sections">
-      <h2>{localizeText('这一讲，一段段读。', 'One section at a time.', language)}</h2>
-      <p className="mobile-muted">{language === 'en' ? `${completedCount} / ${cards.length} completed` : `${completedCount} / ${cards.length} 已学完`}</p>
-      {cards.map(card => <React.Fragment key={card.id}><button type="button" disabled={isExplanationBusy} onClick={() => onOpenRecord?.(card.id)}>
-        <span><small>Module {card.moduleIndex}{card.partIndex ? ` · Part ${card.partIndex}` : ''}</small><strong>{recordLabels.label(card, 'title')}</strong><small>{language === 'en' ? `Pages ${card.pageStart}–${card.pageEnd}` : `第 ${card.pageStart}–${card.pageEnd} 页`} · {localizeText(card.status === 'completed' ? '已学完' : card.status === 'in_progress' ? '学习中' : '未开始', card.status === 'completed' ? 'Completed' : card.status === 'in_progress' ? 'In progress' : 'Not started', language)}</small></span><ArrowRight className="h-4 w-4 shrink-0" />
-      </button>{renderPractice?.(card)}</React.Fragment>)}
-    </div>;
+    if (mobile) return <SkimRecordShelf key={readingSessionKey} route={readingRoute} deck={recordDeck}
+      busy={isExplanationBusy || isGeneratingRoute} onOpenRecord={onOpenRecord} onEnrich={onReadingRouteChange}
+      renderPractice={renderPractice} title={lectureName} onPage={onJumpToPage} />;
     return (
       <div className="flex h-full flex-col border-l border-stone-100 bg-white">
         <div className="border-b border-stone-100 px-5 py-4">
@@ -2584,8 +2630,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               <Library className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-black text-slate-800">分段目录</h2>
-              <p className="mt-0.5 text-[11px] font-medium text-slate-400">选一段再进入原来的 PDF 与领读界面</p>
+              <h2 className="text-sm font-black text-slate-800">{localizeText('分段学习','Section progress',language)}</h2>
+              <p className="mt-0.5 text-[11px] font-medium text-slate-400">{localizeText('在地图上选一段，打开对应的 PDF 和领读对话。','Pick a topic on the map to open the PDF and its conversation.',language)}</p>
             </div>
           </div>
         </div>
@@ -2608,7 +2654,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               </div>
             </div>
             <p className="mt-4 text-sm leading-6 text-slate-600">
-              从左侧横向浏览分段。打开后会恢复那一段自己的页码、对话和未解决问题；切换分段不会串台。
+              {localizeText('每段都保留上次读到的页码和对话。查看其他节点不会改变主线位置。','Each section keeps its page and conversation. Previewing topics leaves your place unchanged.',language)}
             </p>
           </div>
           {routeError && (
@@ -2645,7 +2691,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                         <RotateCcw className="h-3.5 w-3.5" />{localizeText('撤销', 'Undo', language)}
                       </button>
                       <button type="button" onClick={() => { if (mobile) mobileTools?.close(); }} className="rounded-md border border-indigo-100 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-600">{localizeText('留在这里', 'Stay here', language)}</button>
-                      <button type="button" disabled={isExplanationBusy} onClick={() => { if (mobile) mobileTools?.close(); onOpenRecordShelf?.(); }} className="rounded-md border border-indigo-100 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-50">{localizeText('返回分段目录', 'Back to sections', language)}</button>
+                      <button type="button" disabled={isExplanationBusy} onClick={() => { if (mobile) mobileTools?.close(); onOpenRecordShelf?.(); }} className="rounded-md border border-indigo-100 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-50">{localizeText('返回学习地图', 'Back to map', language)}</button>
                       {nextRecordCard && (
                         <button type="button" disabled={isExplanationBusy} onClick={() => { if (mobile) mobileTools?.close(); onOpenNextRecord?.(); }} className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-black text-white hover:bg-indigo-700">
                           {localizeText('下一段', 'Next section', language)}<ArrowRight className="h-3.5 w-3.5" />
@@ -2654,7 +2700,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                     </>
                   ) : (
                     <>
-                      <button type="button" disabled={isExplanationBusy} onClick={() => { if (mobile) mobileTools?.close(); onOpenRecordShelf?.(); }} className="reader-return-sections">{localizeText('返回目录', 'Back to sections', language)}</button>
+                      <button type="button" disabled={isExplanationBusy} onClick={() => { if (mobile) mobileTools?.close(); onOpenRecordShelf?.(); }} className="reader-return-sections">{localizeText('返回地图', 'Back to map', language)}</button>
                       <button type="button" disabled={isExplanationBusy} onClick={onCompleteRecord} className="reader-finish-reading">
                         <Check className="h-3.5 w-3.5" />{localizeText('我学完了', 'Mark as completed', language)}
                       </button>
@@ -2799,7 +2845,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       <small>{activeRecordCard ? localizeText(`第 ${activeRecordCard.pageStart}–${activeRecordCard.pageEnd} 页 · 当前第 ${currentPage} 页`, `Pages ${activeRecordCard.pageStart}–${activeRecordCard.pageEnd} · Page ${currentPage}`, language) : pageRangeLabel}</small>
       {recordLabels.failed && <button type="button" onClick={recordLabels.retry}>{localizeText('重试分段翻译', 'Retry section translation', language)}</button>}
     </div>
-    {activeRecordCard && <button type="button" disabled={isExplanationBusy} onClick={() => { mobileTools?.close(); onOpenRecordShelf?.(); }}><Library size={17}/>{localizeText('分段目录', 'Section list', language)}</button>}
+    {(activeRecordCard || (studyStyle === 'continuous' && skimContentType === 'lecture')) &&
+      <button type="button" onClick={openMap}><Map size={17}/>{localizeText('学习地图', 'Learning map', language)}</button>}
     {studyStyle === 'continuous' && displayRouteOutlineItems.length > 0 && <details className="mobile-tools-outline">
       <summary>{localizeText('已讲目录', 'Reading outline', language)}</summary>
       {displayRouteOutlineItems.map(item => <button type="button" key={item.id} onClick={() => { mobileTools?.close(); handleJumpToRouteItem(item); }}>{item.title}</button>)}
@@ -2814,6 +2861,30 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   return (
     <div ref={containerRef} className={`reading-conversation ${stage === 'reading' ? 'is-reading' : 'is-preparing'} ${compactReading ? 'is-compact-reading' : ''} ${mobileImmersive ? 'is-mobile-immersive' : ''} h-full bg-[#fffefb] flex flex-col relative overflow-hidden`}>
       {mobileImmersive && mobileTools?.target && createPortal(mobileReadingTools, mobileTools.target)}
+      {mapOpen && <ReaderMapDialog onClose={closeMap}>
+        {readingRoute?.nodes.length || activeRecordCard ?
+          <SkimRecordShelf key={readingSessionKey} route={readingRoute} deck={activeRecordCard ? recordDeck : null}
+            messages={messages} title={lectureName} busy={isExplanationBusy || isGeneratingRoute}
+            renderPractice={renderPractice && (card => <div onClick={event => {
+              if ((event.target as Element).closest('button')) closeMap();
+            }}>{renderPractice(card)}</div>)}
+            onEnrich={onReadingRouteChange} tools={<CloseReaderMap onClick={closeMap}/>}
+            onPage={onJumpToPage && (page => { closeMap(); setFocusMode(false); onJumpToPage(page); })}
+            onMessage={showMapMessage}
+            onOpenRecord={(id,page,messageId) => {
+              closeMap();
+              if (id !== activeRecordCard?.id) onOpenRecord?.(id,page,messageId);
+              else if (messageId) showMapMessage(messageId,page);
+              else if (page) onJumpToPage?.(page);
+            }}
+          /> : <div className="reading-map-empty">
+          <span role="status">{isGeneratingRoute ? localizeText('正在整理学习主线…','Preparing your learning map…',language)
+            : routeError || localizeText('这次还没有生成学习地图。','No learning map yet.',language)}</span>
+          {!isGeneratingRoute && <button type="button" className="reading-map-action" disabled={externalBusy}
+            onClick={() => void loadMapRoute()}>{localizeText('生成学习地图','Generate map',language)}</button>}
+          <CloseReaderMap onClick={closeMap}/>
+        </div>}
+      </ReaderMapDialog>}
       <div style={{ display: 'contents' }} inert={Boolean(activeUnderstanding)} aria-hidden={activeUnderstanding ? true : undefined}>
       {/* Selection Popover */}
       {selectionRect && (passage || !mobile) && createPortal(
@@ -3230,17 +3301,24 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               {activeRecordCard && recordLabels.failed && <button type="button" onClick={recordLabels.retry} className="text-xs text-amber-700 underline">{localizeText('分段翻译失败，点击重试', 'Section translation failed. Retry', language)}</button>}
             </div>
             <div className="reader-compact-actions" ref={readingToolsRef}>
-              <button type="button" className="reader-compact-button" disabled={activeRecordCard ? isExplanationBusy : false}
-                aria-expanded={activeRecordCard ? undefined : routeOutlineOpen}
-                onClick={() => { setReadingToolsOpen(false); if (activeRecordCard) onOpenRecordShelf?.(); else setRouteOutlineOpen(v => !v); }}>
-                <Library className="h-3.5 w-3.5" />{localizeText('目录', 'Sections', language)}
-              </button>
+              {activeRecordCard || skimContentType === 'lecture'
+                ? <button type="button" className="reader-compact-button" aria-haspopup="dialog" onClick={openMap}>
+                    <Map size={15}/>{localizeText('学习地图', 'Learning map', language)}
+                  </button>
+                : <button type="button" className="reader-compact-button" aria-expanded={routeOutlineOpen}
+                    onClick={() => { setReadingToolsOpen(false); setRouteOutlineOpen(v => !v); }}>
+                    <Library size={15}/>{localizeText('目录', 'Sections', language)}
+                  </button>}
               <button type="button" className="reader-compact-button reader-compact-icon" aria-label={localizeText('领读工具', 'Reading tools', language)} aria-expanded={readingToolsOpen}
                 onClick={() => { setRouteOutlineOpen(false); setReadingToolsOpen(v => !v); }}><MoreHorizontal className="h-4 w-4" /></button>
               <button type="button" className="reader-compact-button reader-compact-icon" onClick={() => setFocusMode(v => !v)} aria-label={localizeText(focusMode ? '退出放大领读' : '放大领读', focusMode ? 'Exit expanded reading' : 'Expand reading', language)}>
                 {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               </button>
               {readingToolsOpen && <div className="reader-tools-popover" aria-label={localizeText('领读工具', 'Reading tools', language)}>
+                {skimContentType === 'lecture' && studyStyle === 'continuous' && <button type="button"
+                  onClick={() => { setReadingToolsOpen(false); setRouteOutlineOpen(true); }}>
+                  <Library size={15}/>{localizeText('已讲目录','Reading outline',language)}
+                </button>}
                 {skimContentType === 'lecture' && (studyStyle === 'continuous' || activeRecordCard) && <>
                   <button type="button" disabled={isExplanationBusy || messages.length === 0} onClick={() => { setReadingToolsOpen(false); void handleShowTakeaways(); }}>
                     {takeawaysLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ListChecks className="h-3.5 w-3.5" />}{localizeText('看要点', 'Key points', language)}
@@ -3279,7 +3357,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition-colors"
                   >
                     <Library className="h-3.5 w-3.5" />
-                    <span>分段目录</span>
+                    <span>{localizeText('学习地图','Learning map',language)}</span>
                   </button>
                 )}
                 {(studyStyle === 'continuous' || (studyStyle === 'records' && activeRecordCard)) && skimContentType === 'lecture' && (
