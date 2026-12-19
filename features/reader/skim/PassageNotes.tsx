@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, ChevronDown, MessageCircle, Send } from 'lucide-react';
 import { PassageReply } from './PassageReply';
+import { copyReadingFormula } from './readingFormula';
 import { PassageQuote, passageExcerpt, passageSource, type PassageExcerpt } from './PassageQuote';
 import type { PassageNote } from '@/types';
 import { generateReadingContent } from '@/services/readingAstraClient';
@@ -183,6 +184,7 @@ export function PassageDialog({ note, excerpt, number, point, english, busy, err
   return createPortal(<section ref={dialog} className="passage-dialog" data-moved={position ? true : undefined} role="dialog" data-kind={note.kind} aria-label={asking ? (english ? 'Ask about passage' : '选段提问') : (english ? 'Passage explanation' : '选段讲解')}
     style={{ ...size, maxHeight: size ? 'calc(100dvh - 16px)' : undefined, left: Math.max(8, Math.min(position?.x ?? point.x, limits.x)),
       top: Math.max(8, Math.min(position?.y ?? point.y+12, limits.y)) }}
+    onCopy={copyReadingFormula}
     onPointerMove={e => {
       const active = gesture.current;
       if (!active || active.id !== e.pointerId) return;

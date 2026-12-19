@@ -257,6 +257,21 @@
   border-color: var(--reader-line);
 }
 .reader-composer-hint { margin: 0 0 8px; font-size: 11px; color: var(--reader-muted); }
+.reader-formula-quote {
+  display: flex; gap: 6px; align-items: flex-start; padding: 6px 8px 6px 12px;
+  color: var(--reader-ink, #2e4035); background: #f4f6ef;
+  border-left: 3px solid #739077; border-radius: 3px 9px 9px 3px;
+  font-size: 15px; min-width: 0;
+}
+.reader-formula-quote blockquote {
+  flex: 1; min-width: 0; margin: 0; max-height: min(140px, 18dvh); overflow: auto;
+}
+.reader-formula-quote .katex-display > .katex { text-align: left; }
+.reader-formula-quote button {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px;
+  color: var(--reader-green, #365e48);
+}
+.reader-formula-quote button:hover { background: #e2eadd; }
 .reader-input-row { border-radius: 9px; border-color: #dde1d5; background: #f3f4ed !important; align-items: flex-end; }
 .reader-input-row textarea { min-width: 0; padding: 7px 8px; font-size: 14px; line-height: 1.65; }
 .reader-input-row > button { border-radius: 6px; box-shadow: none; }

@@ -10,6 +10,7 @@ import { isReadingStateFailure, readingStateFailure } from '@/services/readingSy
 import { useRecordLabels } from './useRecordLabels';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
 import { ReadingMessage } from './ReadingMessage';
+import { copyReadingFormula, pastedFormulaPrefix, ReadingFormulaPreview, splitFormulaDraft } from './readingFormula';
 import { RecallEntry } from '@/features/reader/recall/RecallPractice';
 import { messageExcerptPages } from '@/features/reader/understanding/messageTopics';
 import { ReadingConversationRail } from './ReadingConversationRail';
@@ -1583,6 +1584,11 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const [noteStatus, setNoteStatus] = useState<Record<string, string>>({});
   const english = language === 'en';
   const termPicker = useReadingTerms(understandingScope, input, setInput, english);
+  const { prefix: formulaPrefix, question } = splitFormulaDraft(input);
+  const removeFormulaQuote = () => {
+    setInput(question);
+    chatInputRef.current?.focus({ preventScroll: true });
+  };
   const termMode = stage === 'reading' && studyStyle !== 'case' && !isLoading &&
     !(studyStyle === 'records' && recordDeck?.view === 'shelf');
   const lesson = useMemo(() => termMode ? currentTermLesson(messages) : undefined, [termMode, messages]);
@@ -2057,7 +2063,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       });
       resetReadingModuleArtifacts();
       termPicker.clear();
-      setInput(textToEdit);
+      // Sending trims the separator at the end of a formula-only question.
+      setInput(textToEdit.startsWith('$$\n') ? pastedFormulaPrefix(textToEdit) ?? textToEdit : textToEdit);
       if (mobileImmersive) setMobileAskOpen(true);
       requestAnimationFrame(() => {
           chatInputRef.current?.focus();
@@ -2091,7 +2098,15 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           }
       }
       if (imageFiles.length === 0) {
-          // 没有图,不 preventDefault,浏览器走默认文字粘贴
+          // Keep normal paste (including replacement, caret and undo) for
+          // prose and for equations inserted into an existing question.
+          if (!e.currentTarget.value) {
+            const prefix = pastedFormulaPrefix(e.clipboardData.getData('text/plain'));
+            if (prefix) {
+              e.preventDefault();
+              setInput(formulaPrefix + prefix);
+            }
+          }
           return;
       }
       // 找到至少一张图就吃掉粘贴事件,忽略附带文字(避免 OCR 工具的图+文字副产物)
@@ -2714,17 +2729,24 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                 </div>
             )}
             {termMode && <TermBar selection={termPicker} disabled={isExplanationBusy} onCompose={composeTerms} />}
+            <ReadingFormulaPreview prefix={formulaPrefix} question={question} english={english}
+              disabled={isExplanationBusy} onRemove={removeFormulaQuote}/>
             <div className="reader-input-row flex items-center space-x-2 bg-stone-50 p-1.5 border border-stone-100 focus-within:ring-2 focus-within:ring-indigo-100 transition-colors">
                 <textarea
                     ref={chatInputRef}
                     rows={1}
                     autoFocus={mobileImmersive}
-                    value={input}
+                    value={question}
                     onChange={(e) => {
-                        setInput(e.target.value);
+                        setInput(formulaPrefix + e.target.value);
                         if (!e.target.value.trim()) termPicker.detach();
                     }}
                     onKeyDown={(e) => {
+                        if (e.key === 'Backspace' && formulaPrefix && !question && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                            e.preventDefault();
+                            removeFormulaQuote();
+                            return;
+                        }
                         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                             e.preventDefault();
                             if (mobileImmersive && (input.trim() || pendingImages.length)) setMobileAskOpen(false);
@@ -2732,7 +2754,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                         }
                     }}
                     onPaste={handlePaste}
-                    placeholder={termHint || localizeText(stage === 'tutoring' ? '回答 AI 的追问或说“我不懂”…' : '随时追问，或说“继续”接着读…', stage === 'tutoring' ? 'Answer, or say “I don’t understand”…' : 'Ask a question, or say “Continue”…', language)}
+                    placeholder={formulaPrefix ? localizeText('想问这条公式的哪一步？', 'What would you like to ask about the formula?', language)
+                      : termHint || localizeText(stage === 'tutoring' ? '回答 AI 的追问或说“我不懂”…' : '随时追问，或说“继续”接着读…', stage === 'tutoring' ? 'Answer, or say “I don’t understand”…' : 'Ask a question, or say “Continue”…', language)}
                     className="flex-1 bg-transparent border-0 px-4 py-1.5 text-sm focus:ring-0 focus:outline-none text-slate-700 placeholder:text-stone-400 resize-none overflow-y-auto max-h-[120px]"
                     disabled={isExplanationBusy || stage === 'diagnosis'}
                 />
@@ -3468,7 +3491,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           onCancelJump={cancelReadingBookmark}
         />}
         <div ref={chatContainerRef} className="reading-chat flex-1 min-w-0 overflow-y-auto custom-scrollbar bg-white"
-          onClickCapture={pickTerm} onKeyDownCapture={pickTerm}>
+          onCopy={copyReadingFormula} onClickCapture={pickTerm} onKeyDownCapture={pickTerm}>
              {messages.length === 0 ? (
                <ReadingWaitingCat
                  key={`${readingSessionKey}:${isChatLoading ? 'reading' : isGeneratingRoute || isRegeneratingMap ? 'preparing' : 'idle'}`}
