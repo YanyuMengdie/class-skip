@@ -50,7 +50,7 @@ import rehypeKatex from 'rehype-katex';
 import { StudyMap, ChatMessage, Prerequisite, QuizData, SkimStage, DocType, SkimContentType, SkimAuxiliaryMaterial, SkimAuxiliaryMaterialRole, SkimAuxiliaryUseMode, SkimReadingRoute, SkimReadingRouteNode, SkimReadingMessageAnchor, SkimReadingAnchorKind, CloudSession, SkimStudyStyle, SkimExplanationVariantKey, SkimModuleTakeaway, SkimRecordDeck, SkimRecordCardState, LectureCaseLearningState } from '@/types';
 import { Rocket, Send, Square, PencilLine, Map, MessageCircle, Bot, AlertCircle, HelpCircle, CheckCircle2, ShieldAlert, ArrowRight, BookOpen, BrainCircuit, Lightbulb, Lock, SkipForward, Move, ListChecks, ClipboardList, Loader2, ChevronDown, Upload, Trash2, ImagePlus, X, Maximize2, Minimize2, Folder, LayoutGrid, Link2, Plus, RefreshCw, Library, RotateCcw, Check, MoreHorizontal, ArrowDown } from 'lucide-react';
 import { chatWithSkimAdaptiveTutor, generateContinuousLectureTurn, generateGatekeeperQuiz, generateModuleKnowledgeExtraction, generateModuleTakeaways, generateReadingTermGroups, generateSkimReadingRoute } from '@/services/geminiService';
-import { readingFailureMessage } from '@/services/readingAstraClient';
+import { ReadingAstraClientError, readingFailureMessage } from '@/services/readingAstraClient';
 import { fetchFileFromUrl, readFileAsDataURL, extractPdfPageRange } from '@/lib/pdf/pdfUtils';
 import { getMessageImages } from '@/lib/chat/messageUtils';
 import { buildSkimRecordDeck, getNextSkimRecordCard, validateSkimReadingRoute } from './recordDeck';
@@ -984,7 +984,10 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   understandingScopeRef.current = understandingScope;
   const [mapScope, setMapScope] = useState<string | null>(null);
   const mapIdentity = mapSessionKey ?? understandingScope;
-  const mapOpen = mapScope === mapIdentity && stage === 'reading';
+  // A saved session can be in reading mode before its section list was generated.
+  // Its top-level messages are history, not a conversation for the missing section.
+  const needsSection = stage === 'reading' && studyStyle === 'records' && !activeRecordCard;
+  const mapOpen = mapScope === mapIdentity && stage === 'reading' && !needsSection;
   useEffect(() => { setMapScope(null); }, [mapIdentity,stage]);
   const understandingAnchor = understandingSelection?.scope === understandingScope
     ? messages.find((message, index) => getStableMessageId(message, index) === understandingSelection.messageId)
@@ -1314,7 +1317,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       : '整份资料';
   useEffect(() => {
     setRouteError(null);
-  }, [skimContentType, pageRangeLabel, selectedModuleCount, skimPace, studyStyle]);
+  }, [readingSessionKey, skimContentType, pageRangeLabel, selectedModuleCount, skimPace, studyStyle]);
   const buildAuxiliaryReadingOption = (): SkimReadingOptions['auxiliaryMaterial'] | undefined => {
     if (!auxiliaryMaterial || !auxiliaryContent) return undefined;
     return {
@@ -1500,25 +1503,34 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         setRouteError('这次没有生成出可用目录，可以稍后再试。');
       }
     } catch (error) {
-      console.warn('生成领读路线失败，继续使用普通领读。', error);
-      setRouteError(readingFailureMessage(error, studyStyle === 'records' ? '分段路线生成失败，没有改动原来的领读。' : '目录生成失败，当前聊天不会受影响。'));
+      console.warn('生成领读路线失败。', error);
+      const rejected = skimContentType === 'lecture' && error instanceof ReadingAstraClientError
+        && error.diagnostics?.upstreamStatus === 400 && error.diagnostics.providerStatus === 'INVALID_ARGUMENT';
+      setRouteError(rejected
+        ? localizeText('Gemini 未接受本次生成请求。已保留你的设置，请重试。', 'Gemini declined the request. Your settings are saved. Please retry.', language) + ' (Google HTTP 400 · INVALID_ARGUMENT)'
+        : readingFailureMessage(error, studyStyle === 'records' ? '分段路线生成失败，没有改动原来的领读。' : '目录生成失败，当前聊天不会受影响。'));
     } finally {
       setIsGeneratingRoute(false);
     }
     return null;
   };
   const handleReplanReadingRoute = async () => {
-    if (pageRangeError) return;
+    if (pageRangeError || isGeneratingRoute || isRegeneratingMap) return;
     if (
       studyStyle === 'records'
       && recordDeck
       && !window.confirm('重新规划会删除当前分段的学习状态、独立对话、停留位置和学习摘要。PDF 便签、注释、页面评论、整段式领读和导出记录不会受影响。确定继续吗？')
     ) return;
-    setRouteOutlineOpen(true);
+    setRouteOutlineOpen(studyStyle === 'continuous');
+    setIsGeneratingRoute(true);
     try {
       const contentOverride = skimContentType === 'lecture' ? await buildPageRangeContentOverride() : await prepareCompanionSource(configuredRangeStart, configuredRangeEnd);
       await ensureSkimReadingRoute(contentOverride, skimContentType === 'lecture' ? studyMap : null, true);
-    } catch (error) { setRouteError(readingFailureMessage(error, '所选范围没有准备好，原目录已保留。')); }
+    } catch (error) {
+      setRouteError(readingFailureMessage(error, '所选范围没有准备好，原目录已保留。'));
+    } finally {
+      setIsGeneratingRoute(false);
+    }
   };
   const routeNeedsRefresh = !!readingRoute && !routeMatchesCurrentSetup(readingRoute);
   const routeStatusHint = isGeneratingRoute
@@ -1611,8 +1623,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     setInput(question);
     chatInputRef.current?.focus({ preventScroll: true });
   };
-  const termMode = stage === 'reading' && studyStyle !== 'case' && !isLoading &&
-    !(studyStyle === 'records' && recordDeck?.view === 'shelf');
+  const termMode = stage === 'reading' && studyStyle !== 'case' && !isLoading && !needsSection;
   const lesson = useMemo(() => termMode ? currentTermLesson(messages) : undefined, [termMode, messages]);
   const pendingLesson = pendingTermLesson(lesson);
   const nextGroup = pendingLesson?.groups[pendingLesson.index + 1];
@@ -2181,6 +2192,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       /** 页码范围裁剪后的小 PDF；提供时替代整本（pdfDataUrl||fullText）喂给 AI */
       contentOverride?: string
   ) => {
+      if (needsSection) return;
       const requestScope = understandingScope;
       const raw = textOverride ?? input;
       const trimmed = raw.trim();
@@ -2618,7 +2630,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       { id: 'question', label: localizeText('我想说说哪里没懂', 'Let me describe the tricky part'), run: () => { if (mobileImmersive) setMobileAskOpen(true); requestAnimationFrame(() => chatInputRef.current?.focus()); } },
     ] : [],
     pause: () => { if (isChatLoading) handleStopSkimChat(); saveInputDraft(); },
-  }, studyStyle !== 'case' && !isLoading && Boolean(pdfDataUrl || fullText) && !activeUnderstanding);
+  }, studyStyle !== 'case' && !needsSection && !isLoading && Boolean(pdfDataUrl || fullText) && !activeUnderstanding);
 
   if (isLoading) {
     return (
@@ -2881,7 +2893,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
 
   return (
     <div ref={containerRef} className={`reading-conversation ${stage === 'reading' ? 'is-reading' : 'is-preparing'} ${compactReading ? 'is-compact-reading' : ''} ${mobileImmersive ? 'is-mobile-immersive' : ''} h-full bg-[#fffefb] flex flex-col relative overflow-hidden`}>
-      {mobileImmersive && mobileTools?.target && createPortal(mobileReadingTools, mobileTools.target)}
+      {mobileImmersive && !needsSection && mobileTools?.target && createPortal(mobileReadingTools, mobileTools.target)}
       {mapOpen && <ReaderMapDialog onClose={closeMap}>
         {readingRoute?.nodes.length || activeRecordCard ?
           <SkimRecordShelf key={mapIdentity} route={readingRoute} deck={activeRecordCard ? recordDeck : null}
@@ -3313,25 +3325,27 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
               <p className="reader-compact-title">
                 {activeRecordCard
                   ? <>Module {activeRecordCard.moduleIndex}{activeRecordCard.partIndex == null ? '' : ` · Part ${activeRecordCard.partIndex}`} · {recordLabels.label(activeRecordCard, 'title')}</>
+                  : needsSection ? localizeText('分段式领读', 'Reading by section', language)
                   : localizeText('一起读下去', 'Read together', language)}
               </p>
               <p className="reader-compact-subtitle">
                 {activeRecordCard
                   ? language === 'en' ? `Pages ${activeRecordCard.pageStart}–${activeRecordCard.pageEnd} · On page ${currentPage}` : `第 ${activeRecordCard.pageStart}–${activeRecordCard.pageEnd} 页 · 当前第 ${currentPage} 页`
+                  : needsSection ? localizeText(`第 ${configuredRangeStart}–${configuredRangeEnd} 页`, `Pages ${configuredRangeStart}–${configuredRangeEnd}`, language)
                   : language === 'en' ? `Pages ${configuredRangeStart}–${configuredRangeEnd} · Continuous reading` : `第 ${configuredRangeStart}–${configuredRangeEnd} 页 · 连续领读`}
                 {activeRecordCard && <span> · {localizeText(activeRecordCard.status === 'completed' ? '已学完' : '学习中', activeRecordCard.status === 'completed' ? 'Completed' : 'In progress', language)}</span>}
               </p>
               {activeRecordCard && recordLabels.failed && <button type="button" onClick={recordLabels.retry} className="text-xs text-amber-700 underline">{localizeText('分段翻译失败，点击重试', 'Section translation failed. Retry', language)}</button>}
             </div>
             <div className="reader-compact-actions" ref={readingToolsRef}>
-              {activeRecordCard || skimContentType === 'lecture'
+              {!needsSection && (activeRecordCard || skimContentType === 'lecture'
                 ? <button type="button" className="reader-compact-button" aria-haspopup="dialog" onClick={openMap}>
                     <Map size={15}/>{localizeText('学习地图', 'Learning map', language)}
                   </button>
                 : <button type="button" className="reader-compact-button" aria-expanded={routeOutlineOpen}
                     onClick={() => { setReadingToolsOpen(false); setRouteOutlineOpen(v => !v); }}>
                     <Library size={15}/>{localizeText('目录', 'Sections', language)}
-                  </button>}
+                  </button>)}
               <button type="button" className="reader-compact-button reader-compact-icon" aria-label={localizeText('领读工具', 'Reading tools', language)} aria-expanded={readingToolsOpen}
                 onClick={() => { setRouteOutlineOpen(false); setReadingToolsOpen(v => !v); }}><MoreHorizontal className="h-4 w-4" /></button>
               <button type="button" className="reader-compact-button reader-compact-icon" onClick={() => setFocusMode(v => !v)} aria-label={localizeText(focusMode ? '退出放大领读' : '放大领读', focusMode ? 'Exit expanded reading' : 'Expand reading', language)}>
@@ -3441,24 +3455,38 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           </div>
         )}
 
-        {stage === 'reading' && studyStyle === 'records' && !recordDeck && (isGeneratingRoute || routeError) && (
-          <div className="reader-outline shrink-0 space-y-3">
-            {isGeneratingRoute ? (
-              <p role="status" className="m-0 flex items-center gap-2 text-xs font-semibold text-indigo-700">
-                <Loader2 className="h-4 w-4 animate-spin" />正在准备分段目录…
-              </p>
+        {needsSection && (
+          <div className={messages.length ? 'reader-route-overview space-y-2' : 'flex-1 overflow-y-auto px-6 py-5'}>
+            {isGeneratingRoute || isRegeneratingMap ? (
+              messages.length ? (
+                <p role="status" className="m-0 flex items-center gap-2 text-xs font-semibold text-indigo-700">
+                  <Loader2 className="h-4 w-4 animate-spin" />{localizeText('正在准备分段目录…', 'Preparing sections…', language)}
+                </p>
+              ) : <ReadingWaitingCat preparingSections />
             ) : (
-              <>
-                <p role="alert" className="m-0 text-xs font-medium text-rose-700">{routeError}</p>
-                <button
-                  type="button"
-                  onClick={handleReplanReadingRoute}
-                  disabled={isChatLoading || !onReadingRouteChange || !(pdfDataUrl || fullText) || !!pageRangeError}
-                  className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-700 disabled:opacity-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />重新规划分段
-                </button>
-              </>
+              <div className={messages.length ? 'space-y-2' : 'flex min-h-full flex-col items-center justify-center gap-3 text-center'}>
+                {recordDeck ? (
+                  <button type="button" className="reader-compact-button" onClick={onOpenRecordShelf}>
+                    <Map size={15}/>{localizeText('返回学习地图选段', 'Choose a section on the map', language)}
+                  </button>
+                ) : (
+                  <>
+                    <p role="status" className="text-sm font-semibold text-stone-700">
+                      {routeError ? localizeText('分段目录生成失败', 'Could not prepare sections', language)
+                        : localizeText('分段目录尚未生成', 'No sections yet', language)}
+                    </p>
+                    {(pageRangeError || routeError) && <p role="alert" className="max-w-md break-words text-xs leading-5 text-rose-700">{pageRangeError || routeError}</p>}
+                    <button
+                      type="button"
+                      onClick={handleReplanReadingRoute}
+                      disabled={isExplanationBusy || !onReadingRouteChange || !(pdfDataUrl || fullText) || !!pageRangeError}
+                      className="reader-compact-button"
+                    >
+                      <RefreshCw size={15}/>{localizeText('重新生成分段', 'Retry section generation', language)}
+                    </button>
+                  </>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -3581,7 +3609,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             </div>
         )}
 
-        <div className="reader-transcript-frame">
+        {(!needsSection || messages.length > 0) && <div className="reader-transcript-frame">
         {railEntries.length > 0 && <ReadingConversationRail
           key={`${understandingScope}:${stage}`}
           entries={railEntries}
@@ -3596,11 +3624,11 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
              {messages.length === 0 ? (
                <ReadingWaitingCat
                  key={`${readingSessionKey}:${isChatLoading ? 'reading' : isGeneratingRoute || isRegeneratingMap ? 'preparing' : 'idle'}`}
-                 preparingSections={!isChatLoading && isGeneratingRoute}
-                 preparing={!isChatLoading && isRegeneratingMap}
-                 idleMessage={isChatLoading || isGeneratingRoute || isRegeneratingMap ? undefined : activeRecordCard
-                   ? localizeText('这里还没有讲解。输入“开始领读”即可开始。', 'No explanation yet. Send “Start reading” to begin.', language)
-                   : localizeText('请先在上方完成【知识准备】', 'Complete the preparation above to begin.', language)}
+                  preparing={!isChatLoading && (isRegeneratingMap || isGeneratingRoute)}
+                  idleMessage={isChatLoading || isGeneratingRoute || isRegeneratingMap ? undefined
+                    : stage === 'tutoring' ? localizeText('输入你想补习的概念。', 'Enter a concept you want to review.', language)
+                    : mobileImmersive ? localizeText('点下方的“开始领读”即可开始。', 'Tap “Start reading” below to begin.', language)
+                    : localizeText('这里还没有讲解。输入“开始领读”即可开始。', 'No explanation yet. Send “Start reading” to begin.', language)}
                />
              ) : (
                  <>
@@ -3647,7 +3675,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                             {msg.role === 'model' && <div className="reader-message-label"><span>{msg.skimTermLesson
                               ? localizeText('圈词讲解', 'Selected terms', language) + (msg.skimTermLesson.total > 1 ? ' · ' + (msg.skimTermLesson.index + 1) + ' / ' + msg.skimTermLesson.total : '')
                               : msg.skimReadingFormal ? localizeText('主线领读', 'Guided reading', language) : localizeText('AI 回复', 'AI reply', language)}{isReadingModel(displayedModel) && ' · ' + readingModelLabel(displayedModel)}</span><span aria-hidden="true" /></div>}
-                            {msg.role === 'user' && stage !== 'diagnosis' && stage !== 'quiz' && (
+                            {msg.role === 'user' && !needsSection && stage !== 'diagnosis' && (
                                 <button
                                     type="button"
                                     title="编辑并重发"
@@ -4039,9 +4067,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
              {isChatLoading && messages.length > 0 && <ReadingWaitingCat compact key={readingSessionKey} />}
              {recordCompletion}
         </div>
-        </div>
+        </div>}
 
-        {mobileImmersive ? <>
+        {needsSection ? null : mobileImmersive ? <>
           {explanationGenerationError && <div className="mobile-reading-error" role="alert"><span>{explanationGenerationError}</span><button type="button" onClick={() => setExplanationGenerationError(null)} aria-label={localizeText('关闭错误提示', 'Dismiss error', language)}><X size={16}/></button></div>}
           <div className="mobile-reading-dock">
             <button type="button" onClick={() => mobileTools ? mobileTools.open() : setMobileAskOpen(true)}><MoreHorizontal size={18}/>{localizeText('工具', 'Tools', language)}</button>

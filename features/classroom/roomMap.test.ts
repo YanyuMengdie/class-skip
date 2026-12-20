@@ -57,14 +57,51 @@ describe('classroom learning map',()=>{
     expect(JSON.parse(lesson)).toMatchObject({study:{task:'learningMap'},excerpts:{D2P2:books[1].pages[1]}});
     expect(lesson).not.toMatch(/private|outline|history|board|draft|lecture-a/);
     await streamLesson('test',lesson,signal,async(_,init)=>{
-      const schema=JSON.parse(String(init?.body)).generationConfig.responseJsonSchema;
+      const {generationConfig,systemInstruction}=JSON.parse(String(init?.body));
+      const schema=generationConfig.responseJsonSchema;
       expect(schema.items.required).toEqual(['question','layout','nodes']);
       expect(schema.items.properties.nodes.items.required).toEqual(expect.arrayContaining(['question','subtitle','icon','illustration','refs']));
+      expect(JSON.stringify(schema.items)).not.toMatch(/"(?:minItems|maxItems|enum)"/);
+      expect(systemInstruction.parts[0].text).toContain('1–24 nodes');
       return new Response('test');
     });
     await expect(buildRoomMap(docs,read,'zh',AbortSignal.abort())).rejects.toThrow();
     await expect(buildRoomMap(docs,async()=>({file:new File([],'scan.pdf'),pages:['']}),'zh',signal)).rejects.toThrow('没有可读文字');
     expect(api).toHaveBeenCalledTimes(1);
+  });
+  const mapLesson=JSON.stringify({study:{task:'learningMap'},excerpts:{D1P1:'Working memory'}});
+  const rejected=(status=400,reason='INVALID_ARGUMENT')=>Response.json({error:{status:reason}},{status});
+  it('retries map creation once in JSON mode with the same excerpts, schema and deadline',async()=>{
+    const send=vi.fn(async(_url:unknown,init?:RequestInit)=>
+      JSON.parse(String(init?.body)).generationConfig.responseJsonSchema?rejected():new Response('test'));
+    await streamLesson('test',mapLesson,signal,send);
+    expect(send).toHaveBeenCalledTimes(2);
+    const [initial,retry]=send.mock.calls.map(([,init])=>JSON.parse(String(init?.body)));
+    expect(send.mock.calls[1][1]?.signal).toBe(send.mock.calls[0][1]?.signal);
+    expect(retry.contents).toEqual(initial.contents);
+    expect(retry.generationConfig.responseMimeType).toBe('application/json');
+    expect(retry.generationConfig.responseJsonSchema).toBeUndefined();
+    expect(retry.systemInstruction.parts[0].text).toContain(JSON.stringify(initial.generationConfig.responseJsonSchema));
+    const repeat=vi.fn(async()=>rejected());
+    await expect(streamLesson('test',mapLesson,signal,repeat)).rejects.toThrow();
+    expect(repeat).toHaveBeenCalledTimes(2);
+  });
+  it('never retries unrelated failures, ordinary map chat, or cancelled map creation',async()=>{
+    for(const [lesson,failure] of [
+      [mapLesson,rejected(429)],
+      [mapLesson,rejected(400,'FAILED_PRECONDITION')],
+      [mapLesson,new Response('bad request',{status:400})],
+      [JSON.stringify({intent:'chat',learningMap:{nodes:[]}}),rejected()],
+      [JSON.stringify({study:{task:'flashcard',count:1}}),rejected()],
+    ] as const){
+      const send=vi.fn(async()=>failure);
+      await expect(streamLesson('test',lesson,signal,send)).rejects.toThrow();
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+    const controller=new AbortController();
+    const send=vi.fn(async()=>{controller.abort();return rejected();});
+    await expect(streamLesson('test',mapLesson,controller.signal,send)).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(1);
   });
   it('preserves the last actually taught concept through detours and across stored selections',async()=>{
     const r=finishTeaching(append(room(),say),0,key,'guide',{node:route.nodes[0],follow:true});

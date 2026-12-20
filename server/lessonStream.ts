@@ -1,5 +1,5 @@
 import type { ServerResponse } from 'node:http';
-import { studyInstruction } from './classroomStudy.js';
+import { learningMapSchema, studyInstruction } from './classroomStudy.js';
 import { animationInstruction } from './classroomAnimation.js';
 import { ExamAstraError, GEMINI_MODEL } from './examAstra.js';
 
@@ -217,6 +217,10 @@ export async function streamLesson(key: string, input: unknown, signal: AbortSig
   if(study===animationInstruction&&upstream.status===400&&!deadline.aborted){
     await upstream.body?.cancel().catch(()=>{});
     upstream=await send(true);
+  } else if(study?.schema.items===learningMapSchema&&upstream.status===400&&!deadline.aborted){
+    // Only map creation uses this fallback, never a chat referencing a map.
+    const failure=await upstream.json().catch(()=>null);
+    if(failure?.error?.status==='INVALID_ARGUMENT'&&!deadline.aborted)upstream=await send(true);
   }
   if (!upstream.ok || !upstream.body) throw new ExamAstraError('unavailable',upstream.status===429 ? 429 : 502,'Classroom unavailable.');
   return new LessonStream(upstream.body);

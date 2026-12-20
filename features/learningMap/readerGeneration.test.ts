@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { enrichLectureMap, generateContinuousLectureTurn, generateLectureConceptMap, generateSkimReadingRoute } from '@/services/geminiService';
-import { readingAstraFormat } from '@/server/readingAstra';
+import { readingAstraFormat, requestReadingAstra } from '@/server/readingAstra';
 import { validateSkimReadingRoute } from '@/features/reader/skim/recordDeck';
 import { readerRoute, readingMapContext, readingTrace } from './readerMap';
-import { readLectureConceptMap } from './readerGeneration';
+import { lectureConceptSchema, readLectureConceptMap } from './readerGeneration';
 import type { SkimReadingRoute } from '@/types';
 
 const { generate } = vi.hoisted(() => ({ generate: vi.fn() }));
@@ -107,7 +107,9 @@ describe('knowledge points from the lecture source', () => {
     expect(request().config.responseSchema.required).toContain('conceptMap');
     expect(request().config.responseSchema.properties.conceptMap.properties.nodes.items.properties.pageStart)
       .toMatchObject({ minimum: 7, maximum: 9 });
-    expect(() => readingAstraFormat(request().config.responseSchema)).not.toThrow();
+    const wire = readingAstraFormat(request().config.responseSchema).schema;
+    expect(JSON.stringify(wire)).not.toMatch(/"(minItems|maxItems)"/);
+    expect(JSON.stringify(wire)).not.toContain('"icon":{"type":"string","enum"');
     expect(JSON.stringify(request().contents)).toContain('分段数不决定知识点数');
     expect(JSON.stringify(request().contents)).toContain('cGRm');
     expect(JSON.stringify(request().contents)).toContain('n + 6');
@@ -131,6 +133,59 @@ describe('knowledge points from the lecture source', () => {
     expect(request().config.systemInstruction).toContain('附件第 1 页对应应用内第 1 页');
     expect(request().config.systemInstruction).toContain('第 7–9 页');
     expect(() => readingAstraFormat(request().config.responseSchema)).not.toThrow();
+  });
+
+  it('keeps the PDF and JSON contract when Gemini rejects a section plan or a standalone map', async () => {
+    respond({ ...header, nodes: [first, second], conceptMap: graph });
+    await generateSkimReadingRoute(pdf, { ...lecture, ...scope, moduleCount: 2, strictPageRanges: true });
+    const { contents, config } = request();
+    for (const schema of [config.responseSchema, lectureConceptSchema(scope)]) {
+      const text = JSON.stringify(schema === config.responseSchema ? { ...header, nodes: [first, second], conceptMap: graph } : graph);
+      const fetcher = vi.fn()
+        .mockResolvedValueOnce(Response.json({ error: { status: 'INVALID_ARGUMENT' } }, { status: 400 }))
+        .mockResolvedValueOnce(Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] }));
+      const result = await requestReadingAstra('test', {
+        instructions: 'Return the requested map.', messages: contents, schema, maxOutputTokens: 16384,
+      }, { fetch: fetcher });
+      expect(result.text).toBe(text);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      const [[url, original], [retryUrl, retry]] = fetcher.mock.calls;
+      expect(retryUrl).toBe(url);
+      expect(original.signal).toBe(retry.signal);
+      const initial = JSON.parse(original.body);
+      const compatibility = JSON.parse(retry.body);
+      expect(initial.contents[0].parts[0].inlineData.data).toBe('cGRm');
+      expect(compatibility.contents).toEqual(initial.contents);
+      const { responseJsonSchema, ...generationConfig } = initial.generationConfig;
+      expect(compatibility.generationConfig).toEqual(generationConfig);
+      expect(generationConfig.responseMimeType).toBe('application/json');
+      expect(compatibility.systemInstruction.parts[0].text).toContain(JSON.stringify(responseJsonSchema));
+    }
+  });
+
+  it('bounds retries and never replays other failures, unrelated requests or cancelled maps', async () => {
+    const raw = {
+      instructions: 'Return the requested map.', messages: [{ role: 'user', parts: [{ text: 'Page 7' }] }],
+      schema: lectureConceptSchema(scope), maxOutputTokens: 8192,
+    };
+    for (const [status, reason, map, attempts] of [
+      [400, 'INVALID_ARGUMENT', true, 2], [400, 'FAILED_PRECONDITION', true, 1],
+      [429, 'RESOURCE_EXHAUSTED', true, 1], [503, 'UNAVAILABLE', true, 1],
+      [400, 'INVALID_ARGUMENT', false, 1],
+    ] as const) {
+      const fetcher = vi.fn(async () => Response.json({ error: { status: reason } }, { status }));
+      await expect(requestReadingAstra('test', { ...raw, schema: map ? raw.schema : undefined }, { fetch: fetcher }))
+        .rejects.toMatchObject({ diagnostics: { upstreamStatus: status, providerStatus: reason } });
+      expect(fetcher).toHaveBeenCalledTimes(attempts);
+    }
+    const controller = new AbortController();
+    const fetcher = vi.fn(async () => {
+      controller.abort();
+      return Response.json({ error: { status: 'INVALID_ARGUMENT' } }, { status: 400 });
+    });
+    await expect(requestReadingAstra('test', raw, { fetch: fetcher, signal: controller.signal }))
+      .rejects.toMatchObject({ code: 'cancelled' });
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it('uses numbered text when there is no PDF and localizes original page anchors', async () => {

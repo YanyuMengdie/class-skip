@@ -84,6 +84,17 @@ export function readingAstraFormat(schema: unknown): { name: string; schema: Rec
   return { name: 'reading_guide', schema: toOpenAISchema(wrapped, { hoistEvidenceIds: false }), array };
 }
 
+// Both a new section plan and an upgrade of a saved lecture can request this
+// graph. Match the output contract, never a chat message mentioning the map.
+function includesLectureMap(schema: unknown): boolean {
+  if (!record(schema) || !record(schema.properties)) return false;
+  const map = schema.properties.conceptMap ?? schema;
+  if (!record(map) || !record(map.properties)) return false;
+  const { question, layout, nodes } = map.properties;
+  return !!question && !!layout && record(nodes) && record(nodes.items)
+    && record(nodes.items.properties) && !!nodes.items.properties.branches;
+}
+
 export async function requestReadingAstra(apiKey: string, raw: unknown, options: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<{ text: string; usage?: { inputTokens: number; outputTokens: number } }> {
   if (!apiKey.trim()) throw new ExamAstraError('not_configured', 503, 'Gemini API key is not configured.');
   const data = parseReadingAstraRequest(raw);
@@ -95,7 +106,7 @@ export async function requestReadingAstra(apiKey: string, raw: unknown, options:
   const result = await requestAstraResponse(apiKey, {
     instructions: data.instructions, input, maxOutputTokens: data.maxOutputTokens,
     briefProfile: data.profile === 'course-brief',
-    ...(format ? { format: { name: format.name, schema: format.schema } } : {}),
+    ...(format ? { format: { name: format.name, schema: format.schema, allowSchemaFallback: includesLectureMap(data.schema) } } : {}),
   }, options);
   if (format) {
     const parsed: unknown = JSON.parse(result.text);

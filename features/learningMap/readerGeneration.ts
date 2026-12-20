@@ -67,27 +67,28 @@ export function lectureConceptInstruction({ pageStart, pageEnd, sourcePageStart 
 所有文字用当前应用语言和纯文本，不写 Markdown、HTML、学习建议、操作指令或聊天进度。只输出规定的 JSON。`;
 }
 
-/** Nest branches in the model response so an invented ID can never create a cycle. */
+// Nested array bounds multiply the grammar Gemini has to compile. Keep the
+// page anchors, but enforce counts and allowed visual hints in readLectureConceptMap.
 export function lectureConceptSchema(scope: LectureConceptScope) {
   const page = { type: Type.INTEGER, minimum: scope.pageStart, maximum: scope.pageEnd };
   const text = { type: Type.STRING };
   const properties = {
     title: text, subtitle: text, relation: text, question: text, summary: text,
-    icon: { type: Type.STRING, enum: conceptIcons },
-    illustration: { type: Type.ARRAY, items: text, minItems: '2', maxItems: '3' },
+    icon: text,
+    illustration: { type: Type.ARRAY, items: text },
     pageStart: page, pageEnd: page,
   };
-  const required = ['title', 'relation', 'question', 'summary', 'icon', 'illustration', 'pageStart', 'pageEnd'];
+  const required = Object.keys(properties);
   const branch = { type: Type.OBJECT, properties, required };
   return {
     type: Type.OBJECT,
     properties: {
       question: text, layout: { type: Type.STRING, enum: ['sequence', 'parallel'] },
       nodes: {
-        type: Type.ARRAY, maxItems: '24',
+        type: Type.ARRAY,
         items: {
           type: Type.OBJECT,
-          properties: { ...properties, branches: { type: Type.ARRAY, maxItems: '2', items: branch } },
+          properties: { ...properties, branches: { type: Type.ARRAY, items: branch } },
           required: [...required, 'branches'],
         },
       },

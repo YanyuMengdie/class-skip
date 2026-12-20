@@ -120,7 +120,7 @@ export async function requestExamAstra(apiKey: string, raw: unknown, options: { 
 /** Shared server transport; route adapters validate input before reaching this fixed provider. */
 export async function requestAstraResponse(apiKey: string, data: {
   instructions: string; input: unknown; maxOutputTokens: number;
-  format?: { name: string; schema: Record<string, unknown> };
+  format?: { name: string; schema: Record<string, unknown>; allowSchemaFallback?: boolean };
   briefProfile?: boolean;
 }, options: { signal?: AbortSignal; fetch?: typeof fetch } = {}): Promise<{ text: string; usage?: { inputTokens: number; outputTokens: number } }> {
   if (!apiKey.trim()) throw new ExamAstraError('not_configured', 503, 'Gemini API key is not configured.');
@@ -147,12 +147,16 @@ export async function requestAstraResponse(apiKey: string, data: {
         reject(new ExamAstraError('timeout', 504, 'Gemini request timed out.'));
       }, data.briefProfile ? 60_000 : ASTRA_TIMEOUT_MS);
     });
-    const work = async () => {
+    const send = async (schemaInPrompt = false): Promise<Response> => {
+      upstreamStatus = undefined;
+      providerStatus = undefined;
       const response = await (options.fetch ?? fetch)(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
         method: 'POST', signal: controller.signal, redirect: 'error',
         headers: { 'x-goog-api-key': apiKey.trim(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: data.instructions }] },
+          systemInstruction: { parts: [{ text: schemaInPrompt
+            ? data.instructions + '\nReturn only JSON matching this schema exactly: ' + JSON.stringify(data.format?.schema)
+            : data.instructions }] },
           contents: typeof data.input === 'string'
             ? [{ role: 'user', parts: [{ text: data.input }] }] : data.input,
           generationConfig: {
@@ -160,7 +164,7 @@ export async function requestAstraResponse(apiKey: string, data: {
             thinkingConfig: { thinkingLevel: data.briefProfile ? 'LOW' : 'MEDIUM', includeThoughts: false },
             // Keep the existing total output ceiling, including thinking tokens.
             maxOutputTokens: data.briefProfile ? Math.min(data.maxOutputTokens, 8000) : data.maxOutputTokens + 8192,
-            ...(data.format ? { responseMimeType: 'application/json', responseJsonSchema: data.format.schema } : {}),
+            ...(data.format ? { responseMimeType: 'application/json', responseJsonSchema: schemaInPrompt ? undefined : data.format.schema } : {}),
           },
         }),
       });
@@ -172,8 +176,16 @@ export async function requestAstraResponse(apiKey: string, data: {
           const status = record(body) && record(body.error) ? body.error.status : undefined;
           if (typeof status === 'string' && providerStatuses.has(status)) providerStatus = status;
         } catch { /* The upstream HTTP failure remains the primary diagnosis. */ }
+        // Keep the PDF, deadline, model and JSON validation. Never replay a
+        // successful generation, a cancelled request or a quota failure.
+        if (!schemaInPrompt && data.format?.allowSchemaFallback && response.status === 400
+          && providerStatus === 'INVALID_ARGUMENT' && !controller.signal.aborted) return send(true);
         upstreamFailure(response.status);
       }
+      return response;
+    };
+    const work = async () => {
+      const response = await send();
       stage = 'reading_response';
       const result: unknown = await response.json();
       stage = 'parsing_response';
