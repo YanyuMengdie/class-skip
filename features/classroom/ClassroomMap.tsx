@@ -3,23 +3,26 @@ import {BookOpen,Map as MapIcon,MessageCircleQuestion,Play,X} from 'lucide-react
 import {LearningMap} from '../learningMap/LearningMap';
 import type {LearningRoute} from '../learningMap/model';
 import type {Book,Cite,Material} from './lesson';
-import type {lessonPosition,MapRequest} from './mapProgress';
+import {segmentRequest,type roomSegments,type lessonPosition,type MapRequest} from './mapProgress';
+import {lectureLabel} from './citations';
 import {buildRoomMap} from './roomMap';
 import './classroomMap.css';
 
 type Props={
   docs:Material[]; language:string; busy:boolean; route?:LearningRoute;
   progress:ReturnType<typeof lessonPosition>; read:(id:string)=>Promise<Book|undefined>;
+  segments:ReturnType<typeof roomSegments>; changeCount:(n:number)=>void;
   save:(map:LearningRoute)=>void; close:()=>void; select:()=>void; open:(cite:Cite)=>void;
   trace:(index:number)=>void; teach:(action:MapRequest)=>void;
 };
 
-export function ClassroomMap({docs,language,busy,route,progress,read,save,close,select,open,trace,teach}:Props){
+export function ClassroomMap({docs,language,busy,route,progress,segments,changeCount,read,save,close,select,open,trace,teach}:Props){
   const t=(cn:string,en:string)=>language==='en'?en:cn;
   const dialog=useRef<HTMLDialogElement>(null);
   const [error,setError]=useState(''),[attempt,setAttempt]=useState(0);
-  const {position,main,lastByNode}=progress;
+  const {position,main,detour,lastByNode}=progress;
   const selected=docs.filter(d=>d.enabled);
+  const labels=selected.map(d=>lectureLabel(d.name)).join(' · ');
   useEffect(()=>{
     const el=dialog.current!;
     el.showModal();
@@ -42,9 +45,17 @@ export function ClassroomMap({docs,language,busy,route,progress,read,save,close,
   return <dialog className="cr-map" ref={dialog} aria-label={t('课堂学习地图','Class learning map')}
     onCancel={e=>{e.preventDefault();close();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
     {route?<LearningMap route={route} position={position} language={language==='en'?'en':'zh'}
+      title={labels.length<=50?labels:undefined}
+      segments={segments.items} segmentCount={segments.count} maxSegments={segments.max}
+      onSegmentCountChange={changeCount} segmentActionLabel={t('讲这一段','Teach this segment')} segmentDisabled={busy}
+      onSegment={segments.items.length?id=>{
+        const action=segmentRequest(route,segments.items,id);
+        if(action)teach(action);
+      }:undefined}
       tools={<><button type="button" className="cr-map-action" disabled={busy} onClick={select}>
         <BookOpen size={14}/>{selected.length}{t(' 份讲义',' lectures')}</button>{closeButton}</>}
       onReturn={main?()=>trace(main.index):undefined}
+      onDetour={detour?()=>trace(detour.index):undefined}
       onSource={s=>{
         const doc=selected.find(d=>d.id===s.docId);
         if(doc&&s.page)open({doc:doc.id,name:doc.name,page:s.page,quote:s.quote||''});
@@ -56,7 +67,8 @@ export function ClassroomMap({docs,language,busy,route,progress,read,save,close,
             <Play size={14}/>{t('从这里讲','Teach from here')}</button>}
           <button type="button" className="cr-map-action" disabled={busy} onClick={()=>teach({node,follow:false})}>
             <MessageCircleQuestion size={15}/>{t('单独讲讲','Explain as an aside')}</button>
-          {last!==undefined&&<button type="button" className="cr-map-action" onClick={()=>trace(last)}>{t('看上次讲解','Last explanation')}</button>}
+          {last!==undefined&&last!==main?.index&&last!==detour?.index&&
+            <button type="button" className="cr-map-action" onClick={()=>trace(last)}>{t('看上次讲解','Last explanation')}</button>}
         </>;
       }}/>
       :<div className="cr-map-wait">

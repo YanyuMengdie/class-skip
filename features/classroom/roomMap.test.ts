@@ -3,7 +3,7 @@ import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {authenticatedApiFetch} from '@/services/authenticatedApi';
 import {streamLesson} from '../../server/lessonStream';
 import {applyAction,emptyRoom,excerpts,parseAction,type Room} from './lesson';
-import {finishTeaching,lessonPosition,teachingMap} from './mapProgress';
+import {finishTeaching,lessonPosition,resumeMap,roomSegments,segmentRequest,teachingMap} from './mapProgress';
 import {buildRoomMap,mapKey,parseRoomMap} from './roomMap';
 import {classroomStore} from './store';
 import {teach} from './transport';
@@ -59,7 +59,7 @@ describe('classroom learning map',()=>{
     await streamLesson('test',lesson,signal,async(_,init)=>{
       const schema=JSON.parse(String(init?.body)).generationConfig.responseJsonSchema;
       expect(schema.items.required).toEqual(['question','layout','nodes']);
-      expect(schema.items.properties.nodes.items.required).toContain('refs');
+      expect(schema.items.properties.nodes.items.required).toEqual(expect.arrayContaining(['question','subtitle','icon','illustration','refs']));
       return new Response('test');
     });
     await expect(buildRoomMap(docs,read,'zh',AbortSignal.abort())).rejects.toThrow();
@@ -67,7 +67,7 @@ describe('classroom learning map',()=>{
     expect(api).toHaveBeenCalledTimes(1);
   });
   it('preserves the last actually taught concept through detours and across stored selections',async()=>{
-    const r=finishTeaching(append(room(),say),0,key,'guide',true);
+    const r=finishTeaching(append(room(),say),0,key,'guide',{node:route.nodes[0],follow:true});
     const side=finishTeaching(append(r,next),1,key,'answer');
     const progress=lessonPosition(side.messages,key,route);
     expect(progress.position).toMatchObject({mainId:'N1',detourId:'N4',coveredIds:['N1']});
@@ -81,12 +81,14 @@ describe('classroom learning map',()=>{
     expect(saved.learningMaps?.[mapKey([b,a],'zh')]).toEqual(route);
     expect(lessonPosition(saved.messages,mapKey([a],'zh'),route).position.mainId).toBeUndefined();
     expect(lessonPosition(saved.messages,key,route).position).toEqual(progress.position);
-    const resumed=finishTeaching(append(side,next),2,key,'resume',true);
+    const resumed=finishTeaching(append(side,next),2,key,'resume',{node:route.nodes[2],follow:true});
     expect(lessonPosition(resumed.messages,key,route).position).toMatchObject({mainId:'N4',detourId:undefined,coveredIds:['N1','N4']});
   });
   it('resumes a mapped explanation even without a separate teaching plan',()=>{
     const r={...room(),plan:[],guidance:undefined};
     expect(direct(r,'我懂了，继续',Date.now(),true).direction).toBe('resume');
+    expect(direct(r,'下一段',Date.now(),true)).toMatchObject({direction:'resume',nextSegment:true});
+    expect(direct(r,'下一段为什么和之前不一样？',Date.now(),true).direction).toBe('answer');
     expect(direct(r,'继续讲讲刚才那个例子',Date.now(),true).direction).toBe('answer');
     expect(direct(r,'继续').direction).toBe('answer');
   });
@@ -101,7 +103,7 @@ describe('classroom learning map',()=>{
     await expect((async()=>{
       for await(const a of teach(r,'从这里讲',pages,'zh',signal,{learningMap:map},'chat',reviewContext(r,books,{direction:'guide'})))
         r=applyAction(r,a,'action');
-      r=finishTeaching(r,0,key,'guide',true);
+      r=finishTeaching(r,0,key,'guide',{node:route.nodes[0],follow:true});
     })()).rejects.toThrow('中断');
     expect(r.plan).toEqual(['原计划']);
     expect(r.messages).toHaveLength(1);
@@ -128,5 +130,69 @@ describe('classroom learning map',()=>{
     expect(map.lastMain).toEqual({id:'N1',topic:say.topic,explanation:say.text});
     expect(map.target?.id).toBe('N4');
     expect(sample).toHaveProperty('D2P2');
+  });
+});
+
+describe('classroom concept groups',()=>{
+  const extended={...route,nodes:[...route.nodes,...Array.from({length:6},(_,i)=>({
+    ...route.nodes[2],id:'T'+i,title:'后续概念 '+i,question:'还可以怎样组织信息？'
+  }))]};
+  it('keeps supported diagram details while accepting older maps and dropping malformed illustrations',()=>{
+    const rich={...concept,subtitle:'WM',question:'为什么很难记住长串数字？',icon:'top',illustration:['需要记八个数字','记忆容量有限','来不及复述']};
+    const bad={...raw.nodes[2],icon:'<img>',illustration:[' ',{},'孤立步骤']};
+    const parsed=parseRoomMap({...raw,nodes:[rich,raw.nodes[1],bad,raw.nodes[3]]},pages,docs);
+    expect(parsed.nodes[0]).toMatchObject({subtitle:'WM',question:rich.question,icon:'top',illustration:rich.illustration});
+    expect(parsed.nodes[1]).toMatchObject({parentId:parsed.nodes[0].id,icon:undefined,illustration:undefined});
+    expect(parsed.nodes[2].title).toBe('组块');
+    expect(route.nodes.map(n=>n.id)).toEqual(parsed.nodes.map(n=>n.id));
+  });
+  it('groups only the main concepts and stores a per-selection count without modifying the map',async()=>{
+    expect(roomSegments(route,7,false,docs)).toMatchObject({count:2,max:2,items:[{range:'L03/L04'},{range:'L04'}]});
+    expect(roomSegments({...route,nodes:route.nodes.slice(0,2)},5,false,docs).items).toEqual([]);
+    expect(roomSegments(extended,undefined,false,docs)).toMatchObject({count:5,max:7});
+    for(let n=2;n<=7;n++){
+      const groups=roomSegments(extended,n,false,docs);
+      expect(groups.items).toHaveLength(n);
+      expect(groups.items[0].nodeIds).toContain('N3');
+      expect(groups.items.flatMap(s=>s.nodeIds)).toEqual(extended.nodes.map(n=>n.id));
+    }
+    const store=classroomStore('classroom-groups');
+    const other=mapKey([a],'zh');
+    await store.save({...room(),learningMaps:{[key]:extended,[other]:route},learningSegmentCounts:{[key]:7,[other]:2}});
+    const [saved]=await store.list();
+    expect(saved.learningSegmentCounts).toEqual({[key]:7,[other]:2});
+    expect(saved.learningMaps?.[key]).toEqual(extended);
+    expect(api).not.toHaveBeenCalled();
+  });
+  it('teaches a selected segment and resumes from real evidence after a follow-up and a new split',async()=>{
+    const groups=roomSegments(extended,2,false,docs).items;
+    const target=segmentRequest(extended,groups,groups[0].id)!;
+    expect(target.segment?.nodeIds).toEqual(['N1','N4','T0','T1']);
+    const sample={};
+    const map=teachingMap(extended,undefined,target,books,sample,false);
+    expect(map.target).toBeUndefined();
+    expect(sample).toMatchObject({D1P1:{doc:a.id},D2P1:{doc:b.id},D2P2:{doc:b.id}});
+    await streamLesson('test',JSON.stringify({intent:'chat',learningMap:map}),signal,async(_,init)=>{
+      const request=JSON.parse(String(init?.body));
+      expect(request.systemInstruction.parts[0].text).toContain('segment.nodeIds');
+      const schema=request.generationConfig.responseJsonSchema;
+      expect(schema.maxItems).toBe(4);
+      expect(schema.items.properties.kind.enum).toEqual(['say']);
+      return new Response('test');
+    });
+    let r:Room={...room(),learningMaps:{[key]:extended}};
+    for(const action of [say,next,{...next,taughtNode:'T4'}])r=append(r,action);
+    r=finishTeaching(r,0,key,'guide',target);
+    expect(r.messages[2].teaching).toBeUndefined();
+    r=finishTeaching(append(r,{...say,topic:'数字广度',taughtNode:'N3',source:'D1P2',quote:'Digit span'}),3,key,'answer');
+    const progress=lessonPosition(r.messages,key,extended);
+    expect(progress.position).toMatchObject({mainId:'N4',detourId:'N3'});
+    expect(resumeMap(extended,groups,progress)?.segment).toMatchObject({number:1,nodeIds:['T0','T1']});
+    expect(resumeMap(extended,groups,progress,true)?.segment).toMatchObject({number:2,nodeIds:['T2','T3','T4','T5']});
+    const newGroups=roomSegments(extended,4,false,docs).items;
+    const resumed=resumeMap(extended,newGroups,progress);
+    expect(resumed?.segment).toMatchObject({number:2,nodeIds:['T0','T1']});
+    expect(teachingMap(extended,progress.main,resumed,books,{},false).lastMain?.id).toBe('N4');
+    expect(r.plan).toEqual(['原计划']);
   });
 });

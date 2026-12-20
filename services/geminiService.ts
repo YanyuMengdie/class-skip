@@ -17,10 +17,12 @@ import { ChatMessage, StudyMap, Prerequisite, QuizData, DocType, PersonaSettings
 import { buildDialogueTeachingSystemPrompt } from "@/data/disciplineTeachingProfiles";
 import {
   applyLectureMap, checkMapBranches, lectureMapEnrichmentSchema, lectureMapFields,
+  lectureConceptInstruction, lectureConceptSchema, lectureConceptScope, readLectureConceptMap,
   lectureMapInstruction, lectureMapTurnSchema, lectureNodeFields, lectureOutline,
   lectureParentField, lectureTurnInstruction, readLectureMapTurn, readMapHeader, readMapNode,
-  type LectureMapContext, type RawMapHeader, type RawMapNode,
+  type LectureConceptScope, type LectureMapContext, type RawMapHeader, type RawMapNode,
 } from '@/features/learningMap/readerGeneration';
+import type { LearningRoute } from '@/features/learningMap/model';
 import { buildScaffoldingTurnDirective, getScaffoldingSystemAddendum } from "@/data/scaffoldingPrompt";
 import { heuristicQuality } from "@/lib/exam/scaffoldingClassifier";
 import { CLASSIFIER_PROMPT, STEM_SYSTEM_PROMPT, HUMANITIES_SYSTEM_PROMPT, PAPER_COMPANION_PROMPT, ARTICLE_COMPANION_PROMPT } from "@/lib/prompts/systemPrompts";
@@ -4367,6 +4369,7 @@ type RawSkimRouteNode = RawMapNode & {
 type RawSkimRoutePayload = RawMapHeader & {
   title?: string;
   nodes?: RawSkimRouteNode[];
+  conceptMap?: unknown;
 };
 
 const parseSkimRouteJson = (raw: string): RawSkimRoutePayload | null => {
@@ -4566,11 +4569,18 @@ export const generateSkimReadingRoute = async (
   options: SkimRouteOptions,
 ): Promise<SkimReadingRoute | null> => {
   try {
-    const contentPart = getContentPart(docContent);
-    const prompt = buildSkimRoutePrompt(options);
+    const lecture = options.contentType === 'lecture';
+    const language = getCurrentAppLanguage();
+    const scope = lecture && lectureConceptScope({
+      ...options, sourcePageStart: options.sourcePageStart ?? options.pageStart,
+    });
+    const contentPart = scope ? getContentPartWithMaxChars(docContent, 500_000) : getContentPart(docContent);
+    const prompt = buildSkimRoutePrompt(options) + (scope ? `
+【同一份 JSON 的另一项顶层字段 conceptMap】
+前面的 nodes 是领读目录，数量、连续覆盖、页码不重叠等要求只对它生效。另填独立的 conceptMap 对象（question、layout、nodes）。先依据原文的知识联系判断主干和旁支，不要把领读目录及 children 复制成知识点。以下规则只适用于 conceptMap。
+${lectureConceptInstruction(scope)}` : '');
     const childKind = routeChildKindForContentType(options.contentType);
     const topKind = routeTopKindForContentType(options.contentType);
-    const lecture = options.contentType === 'lecture';
     const requiredNode = options.strictPageRanges
       ? ['kind', 'index', 'title', 'pageStart', 'pageEnd', 'pageLabel', 'summary']
       : lecture ? ['title', 'pageStart', 'pageEnd', 'summary'] : ['title'];
@@ -4589,11 +4599,13 @@ export const generateSkimReadingRoute = async (
       ],
       config: {
         responseMimeType: 'application/json',
+        ...(scope ? { maxOutputTokens: 16_384 } : {}),
         responseSchema: {
           type: Type.OBJECT,
           properties: {
             title: { type: Type.STRING },
             ...(lecture ? lectureMapFields : {}),
+            ...(scope ? { conceptMap: lectureConceptSchema(scope) } : {}),
             nodes: {
               type: Type.ARRAY,
               items: {
@@ -4629,7 +4641,7 @@ export const generateSkimReadingRoute = async (
               },
             },
           },
-          required: lecture ? ['nodes', 'mapQuestion', 'mapLayout'] : ['nodes'],
+          required: lecture ? ['nodes', 'mapQuestion', 'mapLayout', ...(scope ? ['conceptMap'] : [])] : ['nodes'],
         },
       },
     });
@@ -4641,12 +4653,14 @@ export const generateSkimReadingRoute = async (
       .map((node, index) => normalizeSkimRouteNode(node, options, index + 1));
     if (nodes.length === 0) return null;
     if (lecture) checkMapBranches(nodes);
+    const conceptMap = scope && readLectureConceptMap(parsed.conceptMap, scope, language);
 
     return {
       id: `skim-route-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       version: 1,
       kind: options.contentType,
       ...(lecture ? readMapHeader(parsed) : {}),
+      ...(conceptMap ? { conceptMap } : {}),
       title: normalizeRouteTitle(parsed.title, options.contentType === 'lecture' ? '讲义领读路线' : options.contentType === 'paper' ? '论文领读路线' : '文章领读路线'),
       generatedAt: Date.now(),
       ...(options.pageRangeLabel ? { pageRangeLabel: options.pageRangeLabel } : {}),
@@ -4659,6 +4673,54 @@ export const generateSkimReadingRoute = async (
     // unusable route returned by the model. Never hide configuration errors.
     throw error;
   }
+};
+
+/** Use the original source for old sessions, without replanning their records. */
+export const generateLectureConceptMap = async (
+  content: string,
+  route: SkimReadingRoute,
+  language: AppLanguage,
+  options: Partial<LectureConceptScope> & { pageIndexedText?: string; abortSignal?: AbortSignal } = {},
+): Promise<LearningRoute> => {
+  const { abortSignal } = options;
+  abortSignal?.throwIfAborted();
+  const scope = lectureConceptScope(options, route);
+  const indexed = options.pageIndexedText?.trim();
+  if (route.kind !== 'lecture' || !scope || (!content.trim() && !indexed)) {
+    throw new Error(localizeText('请先打开原讲义并确认页码范围。', 'Open the source lecture and check the page range first.', language));
+  }
+
+  // The route supplies fallback bounds only. Its module count, headings, part
+  // summaries and any previously generated maps are not inputs to this request.
+  const response = await generateReadingContent({
+    model: 'gemini-3.8-flash',
+    contents: [{
+      role: 'user',
+      parts: [
+        ...(content.trim() ? [getContentPartWithMaxChars(content, 500_000)] : []),
+        ...(indexed ? [{ text: '【逐页原文，标注为应用内页码】\n' + indexed.slice(0, 500_000) }] : []),
+      ],
+    }],
+    config: {
+      systemInstruction: lectureConceptInstruction(scope),
+      responseMimeType: 'application/json',
+      responseSchema: lectureConceptSchema(scope),
+      ...(abortSignal ? { abortSignal } : {}),
+    },
+  }, { outputLanguage: language });
+  abortSignal?.throwIfAborted();
+  let map: LearningRoute | undefined;
+  try {
+    map = readLectureConceptMap(parseJsonObject(response.text), scope, language);
+  } catch {
+    // A malformed response and an invalid graph both leave the old session untouched.
+  }
+  if (!map) throw new Error(localizeText(
+    '未能从所选页码整理出可靠的知识点，请重试。',
+    'Could not place the concepts on the selected pages. Please try again.',
+    language,
+  ));
+  return map;
 };
 
 /** Explicitly upgrade an existing outline without regenerating any of its reader records. */

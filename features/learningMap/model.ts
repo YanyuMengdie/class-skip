@@ -12,6 +12,12 @@ export type MapSource = {
 export type LearningNode = {
   id: string;
   title: string;
+  /** Optional compact symbol or alternative name in the diagram. */
+  subtitle?: string;
+  question?: string;
+  icon?: string;
+  /** A short, grounded sequence of 2–3 steps shown in the topic preview. */
+  illustration?: string[];
   /** One short, plain-language explanation of why this step matters. */
   summary: string;
   /** How this node follows the previous one, or relates to its parent. */
@@ -19,6 +25,13 @@ export type LearningNode = {
   /** An optional side branch attached to a main node. */
   parentId?: string;
   sources: MapSource[];
+};
+
+export type LearningSegment = {
+  id: string;
+  title: string;
+  range: string;
+  nodeIds: string[];
 };
 
 export type LearningRoute = {
@@ -40,10 +53,22 @@ export type LearningPosition = {
 export type LearningMapProps = {
   route: LearningRoute;
   position: LearningPosition;
+  title?: string;
+  /** Exact bounds of the lecture, including any pages without concept citations. */
+  range?: string;
+  segments?: LearningSegment[];
+  segmentCount?: number;
+  maxSegments?: number;
+  onSegmentCountChange?: (count: number) => void;
+  /** Open a reading session explicitly, separate from focusing its bracket. */
+  onSegment?: (id: string) => void;
+  segmentActionLabel?: string;
+  segmentDisabled?: boolean;
   language?: 'zh' | 'en';
   initialId?: string;
   onSource?: (source: MapSource, node: LearningNode) => void;
   onReturn?: () => void;
+  onDetour?: () => void;
   renderActions?: (node: LearningNode) => ReactNode;
   renderStatus?: (node: LearningNode) => ReactNode;
   /** Header controls like close, regenerate, etc. */

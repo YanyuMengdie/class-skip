@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { enrichLectureMap, generateContinuousLectureTurn, generateSkimReadingRoute } from '@/services/geminiService';
+import { enrichLectureMap, generateContinuousLectureTurn, generateLectureConceptMap, generateSkimReadingRoute } from '@/services/geminiService';
 import { readingAstraFormat } from '@/server/readingAstra';
 import { validateSkimReadingRoute } from '@/features/reader/skim/recordDeck';
 import { readerRoute, readingMapContext, readingTrace } from './readerMap';
+import { readLectureConceptMap } from './readerGeneration';
 import type { SkimReadingRoute } from '@/types';
 
 const { generate } = vi.hoisted(() => ({ generate: vi.fn() }));
@@ -59,8 +60,136 @@ describe('lecture route generation', () => {
     respond({ ...header, nodes: [first] });
     const route = await generateSkimReadingRoute('source', { ...lecture, contentType });
     expect(JSON.stringify(request())).not.toContain('mapQuestion');
+    expect(JSON.stringify(request())).not.toContain('conceptMap');
     expect(route?.mapQuestion).toBeUndefined();
     expect(route?.nodes[0].mapTitle).toBeUndefined();
+  });
+});
+
+describe('knowledge points from the lecture source', () => {
+  const scope = { pageStart: 7, pageEnd: 9, sourcePageStart: 7 };
+  const pdf = 'data:application/pdf;base64,cGRm';
+  const rate = {
+    title: 'Initial rate', subtitle: 'v₀', question: 'Why measure the first moments?',
+    summary: 'At first the substrate is still plentiful.', relation: 'Measuring speed',
+    icon: 'time', illustration: ['Observe the product', 'Find the initial slope'], pageStart: 7, pageEnd: 7,
+  };
+  const assay = {
+    title: 'Colorimetric assay', question: 'How does color tell us the speed?',
+    summary: 'A product absorbs light, so changes in its absorbance track the reaction.', relation: 'A measurement method',
+    icon: 'vial', illustration: ['Product forms', 'Absorbance changes', 'Estimate the rate'], pageStart: 7, pageEnd: 7,
+  };
+  const plateau = {
+    title: 'Saturation', question: 'Why does the curve flatten?',
+    summary: 'Nearly all active sites are busy.', relation: 'Increasing the substrate',
+    icon: 'curve', illustration: ['More substrate', 'Sites fill', 'The rate levels off'], pageStart: 8, pageEnd: 9,
+  };
+  const graph = {
+    question: 'What limits the speed of this reaction?', layout: 'sequence',
+    nodes: [{ ...rate, id: 'm1', branches: [assay] }, { ...plateau, branches: [] }],
+  };
+  it('generates concepts and the original module records in one call with separate identities and counts', async () => {
+    respond({ ...header, nodes: [first, second], conceptMap: graph });
+    const result = await generateSkimReadingRoute(pdf, { ...lecture, ...scope, moduleCount: 2, strictPageRanges: true });
+    expect(generate).toHaveBeenCalledOnce();
+    expect(validateSkimReadingRoute(result!, 7, 9).valid).toBe(true);
+    expect(result?.nodes).toHaveLength(2);
+    const map = result!.conceptMap!;
+    expect(map.question).toBe(graph.question);
+    expect(map.nodes).toHaveLength(3);
+    const [main, side, last] = map.nodes;
+    expect(main.id).toMatch(/^concept-7-/);
+    expect(main).toMatchObject({ title: rate.title, subtitle: 'v₀', question: rate.question, icon: 'time', illustration: rate.illustration });
+    expect(side).toMatchObject({ title: assay.title, parentId: main.id, relation: assay.relation, sources: [{ page: 7, end: 7 }] });
+    expect(last).toMatchObject({ sources: [{ page: 8, end: 9 }] });
+    expect(last.parentId).toBeUndefined();
+    expect(new Set(map.nodes.map(node => node.id)).size).toBe(3);
+    expect(request().config.responseSchema.required).toContain('conceptMap');
+    expect(request().config.responseSchema.properties.conceptMap.properties.nodes.items.properties.pageStart)
+      .toMatchObject({ minimum: 7, maximum: 9 });
+    expect(() => readingAstraFormat(request().config.responseSchema)).not.toThrow();
+    expect(JSON.stringify(request().contents)).toContain('分段数不决定知识点数');
+    expect(JSON.stringify(request().contents)).toContain('cGRm');
+    expect(JSON.stringify(request().contents)).toContain('n + 6');
+  });
+
+  it('upgrades from the actual PDF without leaking any stored route or depending on the number of modules', async () => {
+    const original = structuredClone(legacy);
+    respond(graph);
+    respond({ ...graph, nodes: [{ ...assay, branches: [rate] }, plateau] });
+    const firstMap = await generateLectureConceptMap(pdf, legacy, 'en');
+    const secondMap = await generateLectureConceptMap(pdf, { ...legacy, moduleCount: 7 }, 'en');
+    expect(legacy).toEqual(original);
+    expect(firstMap.nodes[0].id).toBe(secondMap.nodes[1].id);
+    expect(firstMap.nodes[1].id).toBe(secondMap.nodes[0].id);
+    expect(firstMap.nodes[2].sources[0].label).toBe('Pages 8–9');
+    expect(generate.mock.calls[0]).toEqual(generate.mock.calls[1]);
+    expect(generate.mock.calls[0][1]).toEqual({ outputLanguage: 'en' });
+    expect(request().contents[0].parts[0].inlineData.data).toBe('cGRm');
+    expect(JSON.stringify(request())).not.toContain('Saved description');
+    expect(JSON.stringify(request())).not.toContain('private filename');
+    expect(request().config.systemInstruction).toContain('附件第 1 页对应应用内第 1 页');
+    expect(request().config.systemInstruction).toContain('第 7–9 页');
+    expect(() => readingAstraFormat(request().config.responseSchema)).not.toThrow();
+  });
+
+  it('uses numbered text when there is no PDF and localizes original page anchors', async () => {
+    respond(graph);
+    const pageIndexedText = '[应用内第 7 页] 初速度\n[应用内第 8 页] 饱和\n[应用内第 9 页] 平台';
+    const map = await generateLectureConceptMap('', legacy, 'zh-CN', { ...scope, pageIndexedText });
+    expect(request().contents[0].parts[0].text).toContain(pageIndexedText);
+    expect(map.nodes[0].sources[0].label).toBe('第 7 页');
+    expect(request().config.systemInstruction).toContain('n + 6');
+  });
+
+  it('preserves the route when a branch cites a page outside the actual app range', async () => {
+    const bad = { ...graph, nodes: [{ ...rate, branches: [{ ...assay, pageStart: 1 }] }] };
+    respond({ ...header, nodes: [first, second], conceptMap: bad });
+    const result = await generateSkimReadingRoute(pdf, { ...lecture, ...scope, strictPageRanges: true });
+    expect(result?.conceptMap).toBeUndefined();
+    expect(validateSkimReadingRoute(result!, 7, 9).valid).toBe(true);
+    respond(bad);
+    await expect(generateLectureConceptMap(pdf, legacy, 'en', scope)).rejects.toThrow('selected pages');
+    expect(generate).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects invalid pages, outline headings and instructions, while stripping unrecognized visual hints', () => {
+    for (const bad of [{ title: 'Module 2' }, { title: '第3章' }, { summary: '点击按钮开始' }, { pageStart: 7.5 },
+      { pageEnd: 6 }, { pageEnd: 10 }, { question: '<div>What?</div>' }, { branches: [rate] }]) {
+      expect(readLectureConceptMap({ ...graph, nodes: [{ ...rate, ...bad }] }, scope, 'en')).toBeUndefined();
+    }
+    const safe = readLectureConceptMap({ ...graph, nodes: [{ ...rate, illustration: ['<b>bad</b>', 'ok'], icon: '<html>' }] }, scope, 'en');
+    expect(safe?.nodes[0].icon).toBe('generic');
+    expect(safe?.nodes[0].illustration).toBeUndefined();
+    expect(readLectureConceptMap({ ...graph, nodes: Array.from({length: 25}, (_, i) => ({ ...rate, title: 'Title' + i })) }, scope, 'en')).toBeUndefined();
+  });
+
+  it('does not call a provider when cancelled, out of bounds or missing source data, and propagates request errors', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(generateLectureConceptMap(pdf, legacy, 'en', { abortSignal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(generateLectureConceptMap(pdf, legacy, 'en', { ...scope, sourcePageStart: 8 })).rejects.toThrow('page range');
+    await expect(generateLectureConceptMap('', legacy, 'en')).rejects.toThrow('page range');
+    expect(generate).not.toHaveBeenCalled();
+    const unavailable = new Error('Unavailable');
+    generate.mockRejectedValueOnce(unavailable);
+    await expect(generateLectureConceptMap(pdf, legacy, 'en')).rejects.toBe(unavailable);
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
+  it('identifies the requested concept when two points share a page', async () => {
+    const map = readLectureConceptMap(graph, scope, 'en')!;
+    const turn = { kind: 'detour', topic: assay.title, page: 7, nodeId: map.nodes[1].id };
+    respond({
+      responseKind: 'explanation', messageMarkdown: assay.summary, mapTurn: turn,
+      spineItems: [{ id: 'a', titleZh: '显色法', summary: assay.summary, pageRefs: [7] }],
+      coveredSpineItemIds: ['a'], deferredSpineItemIds: [], pageRefs: [7],
+    });
+    const result = await generateContinuousLectureTurn({
+      docContent: pdf, history: [], newMessage: assay.question, docType: 'STEM',
+      depth: 'normal', pageStart: 7, pageEnd: 9, mapContext: readingMapContext(map, readingTrace(map, []), 'question'),
+    });
+    expect(result.mapTurn).toEqual(turn);
   });
 });
 

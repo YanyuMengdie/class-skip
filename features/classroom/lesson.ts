@@ -25,6 +25,7 @@ export type Message = {role:'user'|'teacher'|'system'; text:string; cite?:Cite; 
   topic?:string; at?:number; report?:boolean; revisit?:boolean; taughtNode?:string; teaching?:TeachingMark};
 export type Room = {
   learningMaps?:Record<string,LearningRoute>;
+  learningSegmentCounts?:Record<string,number>;
   readerHash?:string;
   guidance?:Guidance;
   notebook?:import('./notebook').Notebook;

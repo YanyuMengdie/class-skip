@@ -35,7 +35,7 @@ import type {AnimationRoute} from './animation/types';
 import {Map as MapIcon} from 'lucide-react';
 import {ClassroomMap} from './ClassroomMap';
 import {mapKey} from './roomMap';
-import {finishTeaching,lessonPosition,teachingMap,type MapRequest} from './mapProgress';
+import {finishTeaching,lessonPosition,resumeMap,roomSegments,teachingMap,type MapRequest} from './mapProgress';
 
 const AnimationStudio=React.lazy(()=>import('./animation/AnimationStudio'));
 
@@ -84,6 +84,9 @@ export default function Classroom({owner,files,language,back,source}:Props){
   const route=room.learningMaps?.[selectionKey];
   const path=useMemo(()=>lessonPosition(room.messages,selectionKey,route),[room.messages,selectionKey,route]);
   const following=path.main?.message.teaching?.follow;
+  const count=room.learningSegmentCounts?.[selectionKey];
+  const segments=useMemo(()=>roomSegments(route,count,language==='en',room.docs),[route,count,language,room.docs]);
+  const mainSegment=segments.items.findIndex(s=>path.position.mainId&&s.nodeIds.includes(path.position.mainId));
   const [surface,setSurface]=useState<'paper'|'preview'|'recall'|'animation'>('paper');
   const [animation,setAnimation]=useState<AnimationRoute>({kind:'demo',id:'bio'});
   const [anchor,setAnchor]=useState<{id:string}>();
@@ -365,7 +368,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
     if(blocked)return;
     setMapOpen(false);
     showPane('talk');
-    const text=action.follow?t('从学习地图的「'+action.node.title+'」开始讲。','Teach from “'+action.node.title+'” on the map.')
+    const text=action.segment?t('请讲学习地图第 '+action.segment.number+' 段 · '+action.segment.title,'Teach segment '+action.segment.number+' · '+action.segment.title)
+      :action.follow?t('从学习地图的「'+action.node.title+'」开始讲。','Teach from “'+action.node.title+'” on the map.')
       :t('单独讲讲「'+action.node.title+'」，保留主线。','Explain “'+action.node.title+'” as a side question.');
     void send(text,false,undefined,undefined,undefined,action);
   }
@@ -401,8 +405,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
     const wantsBoard=example||!!work||intent!=='chat';
     const turn=direct(start,mapRequest?(mapRequest.follow?'你来带我复习所有讲义':'单独讲解'):request,
       Date.now(),!!route&&!!path.main&&!region&&!chosen&&!work);
-    const target=mapRequest??(turn.direction==='resume'&&following&&path.next&&!region&&!chosen&&!work&&intent==='chat'
-      ?{node:path.next,follow:true}:undefined);
+    const target=mapRequest??(turn.direction==='resume'&&!region&&!chosen&&!work&&intent==='chat'
+      ?resumeMap(route,segments.items,path,turn.nextSegment):undefined);
     const next:Room={...start,guidance:turn.guidance,preferred:'auto',view:'page',name:start.name||request.slice(0,30),
       draft:mapRequest?start.draft:'',messages:[...start.messages,...(interrupted?[{role:'system' as const,text:'已打断上一段，保留完成的板书。'}]:[]),
         {role:'user',text:request,cite:region?{doc:region.doc,name:region.name,page:region.page,quote:region.text.slice(0,120)}:
@@ -411,6 +415,11 @@ export default function Classroom({owner,files,language,back,source}:Props){
     if(wantsBoard&&!board)setMax(undefined);
     setRoom(wantsBoard?withPane(next,'board'):mapRequest?withPane(next,'talk'):next);
     try{
+      if(turn.nextSegment&&!target){
+        const text=t('这里是地图的最后一段，可以打开地图回看其他知识点。','This is the last segment. Open the map to revisit earlier concepts.');
+        setRoom(r=>({...r,messages:[...r.messages,{role:'system',text}]}));
+        return;
+      }
       const lesson=intent==='chat'&&!work&&!region&&!chosen?teachingScope(start,turn):start;
       const books=await Promise.all(lesson.docs.filter(d=>d.enabled).map(async doc=>{
         const book=await store.read(doc.id);
@@ -427,7 +436,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
         setRoom(r=>r.id===start.id?offerRecall(r,revisit,at,language):r);
         return;
       }
-      const pages=excerpts(books,[target?.node.title??(turn.guidance?.active?start.plan[start.step]:''),start.board.find(b=>b.id===start.focus)?.title,request].join(' '));
+      const focus=target?.segment?route?.nodes.filter(n=>target.segment.nodeIds.includes(n.id)).map(n=>n.title).join(' '):target?.node.title;
+      const pages=excerpts(books,[focus??(turn.guidance?.active?start.plan[start.step]:''),start.board.find(b=>b.id===start.focus)?.title,request].join(' '));
       const context=includeVisible(lesson,books,pages,compact||visible('reader'),region,chosen);
       if(route&&!example&&!work&&intent!=='quiz'&&['guide','resume','answer'].includes(turn.direction))
         context.learningMap=teachingMap(route,path.main,target,books,pages,turn.direction==='answer');
@@ -443,7 +453,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
       }
       const first=Object.values(pages).find(p=>p.text.length>=40);
       if(first&&chosen?.action!=='quiz')setPreview({doc:first.doc,page:first.page,name:first.name,quote:first.text.slice(0,160)});
-      const instruction=mapRequest?t('讲解我选中的地图知识点。','Explain my selected map topic.'):request;
+      const instruction=mapRequest?.segment?t('按顺序讲解我选中的这一段。','Explain my selected segment in order.')
+        :mapRequest?t('讲解我选中的地图知识点。','Explain my selected map topic.'):request;
       const seq=example?demo:teach({...lesson,preferred:ink?'ink':'auto'},instruction,pages,language,ctl.signal,context,intent,
         tutor?{...tutor,revisit:undefined}:undefined);
       let last=0,openedPreview=false;
@@ -494,8 +505,7 @@ export default function Classroom({owner,files,language,back,source}:Props){
         }
       }
       if(!example&&!ctl.signal.aborted&&intent!=='quiz'){
-        setRoom(r=>r.id===start.id?finishTeaching(r,next.messages.length,selectionKey,turn.direction,target?.follow,
-          !!mapRequest&&!mapRequest.follow):r);
+        setRoom(r=>r.id===start.id?finishTeaching(r,next.messages.length,selectionKey,turn.direction,target):r);
       }
     }catch(e){
       if(!ctl.signal.aborted){
@@ -577,7 +587,8 @@ export default function Classroom({owner,files,language,back,source}:Props){
           <button aria-label="收起对话" onClick={()=>closePane('talk')}><X size={16}/></button>
         </div>}
         {!!route&&path.main&&<div className="cr-main-point">
-          <button onClick={()=>setMapOpen(true)}><MapIcon size={15}/><span>{t('主线 · ','Main · ')}{path.position.mainLabel}</span></button>
+          <button onClick={()=>setMapOpen(true)}><MapIcon size={15}/><span>{t('主线 · ','Main · ')}
+            {mainSegment>=0&&t('第 '+(mainSegment+1)+' 段 · ','Segment '+(mainSegment+1)+' · ')}{path.position.mainLabel}</span></button>
           {!!path.position.detourLabel&&<button onClick={()=>trace(path.main!.index)}>{t('回到主线','Back to main')}</button>}
         </div>}
         {!following&&!!room.plan.length&&room.guidance?.active&&<details className="cr-plan">
@@ -717,6 +728,10 @@ export default function Classroom({owner,files,language,back,source}:Props){
   </div>
   {mapOpen&&<ClassroomMap key={room.id+selectionKey} docs={room.docs} language={language} read={store.read}
     busy={blocked} route={route} progress={path} teach={teachFromMap}
+    segments={segments} changeCount={n=>{
+      if(Number.isInteger(n)&&n>=2&&n<=segments.max)
+        setRoom(r=>({...r,learningSegmentCounts:{...r.learningSegmentCounts,[selectionKey]:n}}));
+    }}
     save={map=>setRoom(r=>r.id===room.id&&mapKey(r.docs,language)===selectionKey
       ?{...r,learningMaps:{...r.learningMaps,[selectionKey]:map}}:r)}
     close={()=>setMapOpen(false)}

@@ -6,7 +6,7 @@ import {ratings} from './flashDeckModel';
 // continuation of an existing lesson advances it. A detour keeps its place.
 export type Guidance={active:boolean; paused?:boolean; until?:number; recall:boolean; scope?:string[]};
 export type Direction='answer'|'report'|'guide'|'plan'|'resume'|'stop';
-export type Turn={direction:Direction; guidance?:Guidance; minutes?:number; scope?:string[]};
+export type Turn={direction:Direction; guidance?:Guidance; minutes?:number; scope?:string[]; nextSegment?:boolean};
 
 function minutesIn(text:string){
   const m=text.match(/(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]+)个?(小时|分钟|hours?|hrs?|minutes?|mins?)/i);
@@ -33,7 +33,9 @@ export function direct(r:Room,request:string,now=Date.now(),hasMapMain=false):Tu
   const stop=/(?:不要|不用|先别|先不|停止|退出|结束|暂停|别再|别)(?:再|你|继续|帮我|给我|教学)*(?:带[着我]|带练|主线|引导|安排|规划|教学)|自由提问|我来问|我自己来|我自己安排|只回答|stopguiding|justanswer/.test(text);
   const report=/复习[得的]?怎么样|学[得的]?怎么样|复习情况|复习到哪|复习进度|掌握(?:情况|程度|了哪些|得?怎么样)|查漏补缺|还有哪些.{0,14}(?:没|漏)|(?:哪些|什么|哪几|哪里).{0,16}(?:讲过|聊过|学过|没学|漏掉|没讲|没涉及|没有涉及|没聊|没复习|没碰|问过)|(?:漏了|聊过|学过|讲过)(?:哪些|什么)|覆盖(?:了哪些|情况|进度)|(?:quiz|闪卡|练习|答题|做题|做过的题).{0,10}(?:怎么样|情况|记录|表现)|(?:做过|答过|答对)(?:几|多少)道题|myprogress|whathavei(?:learned|covered)|what(?:haven'ti|didimiss)/.test(text);
   const noRecall=/(?:不要|先别|不用|先不|别|不想).{0,6}(?:考|出题|提问|回忆|复述|练习|问我)|只讲|noquiz|noquestions/.test(text);
-  const resume=/继续(?:教学)?主线|继续(?:带我|安排|带练)|回到(?:教学)?主线|接着(?:上次|带我)|从教学计划|resumethelesson/.test(text)
+  const nextSegment=hasMapMain&&/^(?:(?:继续讲?|讲|接着讲)?下一段|next(?:segment|part))[。.!]*$/.test(text);
+  const resume=nextSegment||/继续(?:教学)?主线|继续(?:带我|安排|带练)|回到(?:教学)?主线|接着(?:上次|带我)|从教学计划|resumethelesson/.test(text)
+    ||hasMapMain&&/^继续讲?这一段[。.!]*$/.test(text)
     ||!!(hasMapMain||prev?.active||prev?.paused)&&/^(?:(?:好[的啊]?|那就|我?(?:明白了|理解了|懂了|知道了)|gotit)[,。.!]?)?(?:继续|继续讲|下一步|下一个|往下讲|接着讲|回到刚才的主线|continue|next)[。.!]*$/.test(text);
   const guide=!/(?:怎么|如何|什么叫).{0,6}带(?:着)?我/.test(text)&&/(?:你|老师)(?:来|继续|先|帮我)*(?:安排|带[着我]|带练|引导我|主导)|带(?:着)?我(?:一起)?(?:学|复习|过一遍|梳理)|guideme|takethelead|walkmethrough/.test(text);
   const planning=/帮我(?:做个?|制定|做一份)?(?:规划|安排|计划)|(?:制定|做|给我|排).{0,8}复习计划|规划主线|planmy|makeastudyplan/.test(text);
@@ -51,7 +53,7 @@ export function direct(r:Room,request:string,now=Date.now(),hasMapMain=false):Tu
     active:leading||direction==='plan',paused:!leading&&direction!=='plan'&&!!(prior?.active||prior?.paused),until,scope:bounded,
     recall:noRecall?false:/可以(?:考|提问|让我回忆)/.test(text)?true:prior?.recall??true
   }:undefined;
-  return {direction,guidance,scope:scope??(leading||direction==='plan'?bounded:undefined),
+  return {direction,guidance,...(nextSegment?{nextSegment}:{}),scope:scope??(leading||direction==='plan'?bounded:undefined),
     minutes:until&&(leading||direction==='plan')?Math.max(0,Math.ceil((until-now)/60000)):undefined};
 }
 

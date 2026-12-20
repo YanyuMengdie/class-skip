@@ -121,6 +121,8 @@ export interface PassageNote {
 export type SkimMapTurn = { kind: 'main' | 'detour'; topic: string; page?: number; nodeId?: string };
 
 export interface ChatMessage {
+  /** Stable transcript anchor for regrouping a question and its replies together. */
+  skimSectionPage?: number;
   skimMapTurn?: SkimMapTurn | null;
   readingModel?: import('./shared/readingModels').ReadingModel;
   /** 新消息使用稳定 id；旧持久化消息缺省时由界面用 timestamp/index 兼容。 */
@@ -738,6 +740,9 @@ export interface SkimReadingRouteNode {
 }
 
 export interface SkimReadingRoute {
+  /** The subject graph is independent of the learner's page partitions. */
+  conceptMap?: import('./features/learningMap/model').LearningRoute;
+  originalSections?: SkimReadingRouteNode[];
   mapQuestion?: string;
   mapLayout?: 'sequence' | 'parallel';
   id: string;
@@ -923,6 +928,8 @@ export interface SkimRecordCardState {
 }
 
 export interface SkimRecordDeck {
+  /** Progress intervals preserved when several sections temporarily share one card. */
+  completedRanges?: [number, number][];
   version: 1;
   routeId: string;
   createdAt: number;

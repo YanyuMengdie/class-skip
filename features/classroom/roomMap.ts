@@ -10,6 +10,7 @@ export function mapKey(docs:Material[],language:string){
 }
 
 const clip=(v:unknown,n:number)=>typeof v==='string'?v.trim().slice(0,n):'';
+const icons=new Set(['bind','time','vial','curve','slope','top','loop','energy','block','tune','half','coop','generic']);
 export const conceptKey=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 
 export function parseRoomMap(raw:unknown,pages:Record<string,Page>,docs:Material[]):LearningRoute {
@@ -21,7 +22,7 @@ export function parseRoomMap(raw:unknown,pages:Record<string,Page>,docs:Material
   const labels=selected.map(d=>lectureLabel(d.name));
   const represented=new Set<string>();
   if(Array.isArray(data?.nodes))data.nodes.slice(0,24).forEach((item,i)=>{
-    const title=clip(item?.title,88),summary=clip(item?.summary,240),relation=clip(item?.relation,180);
+    const title=clip(item?.title,64),summary=clip(item?.summary,360),relation=clip(item?.relation,80);
     if(!title||!summary||!relation)return;
     const sources:MapSource[]=[];
     for(const cite of references(item,pages)){
@@ -40,7 +41,12 @@ export function parseRoomMap(raw:unknown,pages:Record<string,Page>,docs:Material
       return;
     }
     const parent=byIndex.get(item.parent);
-    const node={id:'N'+(i+1),title,summary,relation,sources,parentId:parent&&!parent.parentId?parent.id:undefined};
+    const steps=Array.isArray(item.illustration)?item.illustration.slice(0,3).map((v:unknown)=>clip(v,64)).filter(Boolean):[];
+    const node:LearningNode={
+      id:'N'+(i+1),title,summary,relation,sources,parentId:parent&&!parent.parentId?parent.id:undefined,
+      subtitle:clip(item.subtitle,32)||undefined,question:clip(item.question,160)||undefined,
+      icon:icons.has(item.icon)?item.icon:undefined,illustration:steps.length>=2?steps:undefined
+    };
     nodes.push(node);
     byIndex.set(i+1,node);
     byTitle.set(key,node);

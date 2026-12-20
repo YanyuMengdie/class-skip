@@ -8,7 +8,7 @@ import { MobileReadingSheet, useMobileReadingTools } from '../mobile/MobileReadi
 import type { ReadingLease } from '@/services/readingPresence';
 import { isReadingStateFailure, readingStateFailure } from '@/services/readingSyncStatus';
 import { useRecordLabels } from './useRecordLabels';
-import { SkimRecordShelf, ReaderMapDialog, CloseReaderMap, type OpenRecord } from './SkimRecordShelf';
+import { SkimRecordShelf, LectureSectionList, ReaderMapDialog, CloseReaderMap, type OpenRecord } from './SkimRecordShelf';
 import { readerRoute, readingTrace, readerIntent, readingMapContext, mapTurn, readingMessageId as getStableMessageId } from '@/features/learningMap/readerMap';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
 import { ReadingMessage } from './ReadingMessage';
@@ -54,6 +54,7 @@ import { readingFailureMessage } from '@/services/readingAstraClient';
 import { fetchFileFromUrl, readFileAsDataURL, extractPdfPageRange } from '@/lib/pdf/pdfUtils';
 import { getMessageImages } from '@/lib/chat/messageUtils';
 import { buildSkimRecordDeck, getNextSkimRecordCard, validateSkimReadingRoute } from './recordDeck';
+import { repartitionRoute } from '@/features/learningMap/lectureSections';
 import { LectureCaseArchive } from './LectureCaseArchive';
 import {
   canRewriteSkimExplanation,
@@ -132,6 +133,8 @@ interface SkimPanelProps {
   onAuxiliaryMaterialChange?: (next: SkimAuxiliaryMaterial | null) => void;
   readingRoute?: SkimReadingRoute | null;
   onReadingRouteChange?: (next: SkimReadingRoute | null) => void;
+  onRepartition?: (route: SkimReadingRoute) => void;
+  mapSessionKey?: string;
   currentPage?: number;
   onJumpToPage?: (page: number) => void;
   cloudSessions?: CloudSession[];
@@ -935,6 +938,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   onAuxiliaryMaterialChange,
   readingRoute = null,
   onReadingRouteChange,
+  onRepartition,
+  mapSessionKey,
   cloudSessions = [],
   currentCloudSessionId = null,
   pageRangeStart,
@@ -978,8 +983,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
   const understandingScopeRef = useRef(understandingScope);
   understandingScopeRef.current = understandingScope;
   const [mapScope, setMapScope] = useState<string | null>(null);
-  const mapOpen = mapScope === understandingScope && stage === 'reading';
-  useEffect(() => { setMapScope(null); }, [understandingScope,stage]);
+  const mapIdentity = mapSessionKey ?? understandingScope;
+  const mapOpen = mapScope === mapIdentity && stage === 'reading';
+  useEffect(() => { setMapScope(null); }, [mapIdentity,stage]);
   const understandingAnchor = understandingSelection?.scope === understandingScope
     ? messages.find((message, index) => getStableMessageId(message, index) === understandingSelection.messageId)
     : undefined;
@@ -1198,7 +1204,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     <div className="flex flex-col gap-3">
       {(skimContentType === 'lecture' || studyStyle === 'records') && <>
         {skimContentType === 'lecture' ? <>
-          <label htmlFor={`${idPrefix}-modules`} className="text-xs text-stone-500">用几个模块解读本文（2～7）</label>
+          <label htmlFor={`${idPrefix}-modules`} className="text-xs text-stone-500">领读分成几段（2～7）</label>
           <select id={`${idPrefix}-modules`} value={selectedModuleCount} onChange={event => setSelectedModuleCount(Number(event.target.value))} className="w-full rounded-xl border-2 border-stone-200 bg-white px-4 py-2.5 text-sm text-slate-700">
             {MODULE_OPTIONS.map(n => <option key={n} value={n}>{n} 个模块</option>)}
           </select>
@@ -1318,6 +1324,9 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       content: auxiliaryContent,
     };
   };
+  const recordRangeStart = pageRangeStart ?? 1;
+  const recordRangeEnd = pageRangeEnd ?? totalPages ?? pdfPageTexts.length;
+  const sectionCount = Math.min(selectedModuleCount,Math.max(1,recordRangeEnd-recordRangeStart+1));
   const buildLectureReadingOptions = (effectiveMap: StudyMap | null = studyMap): SkimReadingOptions | undefined => {
     if (studyStyle === 'records' && activeRecordCard) {
       const otherRecordDigests = recordDeck
@@ -1350,8 +1359,10 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     }
     if (skimContentType !== 'lecture') return { auxiliaryMaterial: buildAuxiliaryReadingOption() };
     return {
-      moduleCount: selectedModuleCount,
-      studyMapBriefing: effectiveMap?.initialBriefing,
+      moduleCount: sectionCount,
+      studyMapBriefing: readingRoute?.originalSections
+        ? readingRoute.nodes.map(n => `Module ${n.index} · P${n.pageStart}–${n.pageEnd} · ${n.title}`).join('\n')
+        : sectionCount===selectedModuleCount ? effectiveMap?.initialBriefing : undefined,
       skimPace,
       auxiliaryMaterial: buildAuxiliaryReadingOption(),
     };
@@ -1360,10 +1371,16 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     if (!route || route.kind !== skimContentType) return false;
     if ((route.pageRangeLabel || '整份资料') !== pageRangeLabel) return false;
     if (skimContentType !== 'lecture') return route.skimPace === skimPace;
-    return route.moduleCount === selectedModuleCount && route.skimPace === skimPace;
+    return route.moduleCount === sectionCount && route.skimPace === skimPace;
   };
-  const recordRangeStart = pageRangeStart ?? 1;
-  const recordRangeEnd = pageRangeEnd ?? totalPages ?? pdfPageTexts.length;
+  const mapMaterial = {source:pdfDataUrl||fullText,pages:pdfPageTexts,pageStart:recordRangeStart,pageEnd:recordRangeEnd};
+  const fitRequestedSections = (route: SkimReadingRoute | null) => {
+    if (!route?.conceptMap || route.kind!=='lecture') return route;
+    if (route.nodes.length===sectionCount && validateSkimReadingRoute(route, recordRangeStart, recordRangeEnd).valid) {
+      return {...route,moduleCount:sectionCount};
+    }
+    return repartitionRoute(route,mapMaterial,sectionCount,language==='en');
+  };
   const buildPageIndexedText = (): string => {
     if (pdfPageTexts.length === 0 || recordRangeEnd < recordRangeStart) return '';
     return pdfPageTexts
@@ -1440,28 +1457,28 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       const routeOptions = {
         contentType: skimContentType,
         docType,
-        moduleCount: skimContentType === 'lecture' ? selectedModuleCount : undefined,
+        moduleCount: skimContentType === 'lecture' ? sectionCount : undefined,
         skimPace,
         pageStart: recordRangeStart,
         pageEnd: recordRangeEnd,
         sourcePageStart: contentOverride ? recordRangeStart : 1,
         pageRangeLabel,
-        studyMapBriefing: skimContentType === 'lecture' ? effectiveMap?.initialBriefing : undefined,
+        studyMapBriefing: skimContentType === 'lecture' && sectionCount===selectedModuleCount ? effectiveMap?.initialBriefing : undefined,
         ...(studyStyle === 'records' ? {
           strictPageRanges: true,
           pageIndexedText: buildPageIndexedText(),
         } : {}),
       };
-      let route = await generateSkimReadingRoute(content, routeOptions);
+      let route = fitRequestedSections(await generateSkimReadingRoute(content, routeOptions));
       if (studyStyle === 'records') {
         let validation = route
           ? validateSkimReadingRoute(route, recordRangeStart, recordRangeEnd)
           : { valid: false, errors: ['模型没有返回路线。'] };
         if (!validation.valid) {
-          route = await generateSkimReadingRoute(content, {
+          route = fitRequestedSections(await generateSkimReadingRoute(content, {
             ...routeOptions,
             validationFeedback: validation.errors.join('\n'),
-          });
+          }));
           validation = route
             ? validateSkimReadingRoute(route, recordRangeStart, recordRangeEnd)
             : { valid: false, errors: ['自动修复后仍没有返回路线。'] };
@@ -2036,7 +2053,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     setRouteOutlineOpen(false);
     setReadingToolsOpen(false);
     if (mobile) mobileTools?.close();
-    setMapScope(understandingScope);
+    setMapScope(mapIdentity);
     if (!readingRoute?.nodes.length && studyStyle === 'continuous' && !isGeneratingRoute) void loadMapRoute();
   };
   const showMapMessage = (id: string, page?: number) => {
@@ -2305,7 +2322,8 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
             const trace = readingTrace(route,messages,null,english);
             const intent = action === 'resume' ? 'resume' : readerIntent(trimmed,shouldResetReadingArtifacts,!!termTeaching);
             explanationDraft = await generateContinuousLectureTurn({
-              mapContext: readingMapContext(route,trace,intent,activeRecordCard),
+              mapContext: readingMapContext(route,trace,intent,activeRecordCard,
+                readingRoute?.conceptMap&&!activeRecordCard?readingRoute.nodes:undefined),
               readingModel,
               visualMode,
               termTeaching,
@@ -2441,7 +2459,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           recordOpeningStartedRef.current = activeRecordCard.id;
           return;
       }
-      if (isExplanationBusy || !(pdfDataUrl || fullText) || recordOpeningStartedRef.current === activeRecordCard.id || !navigator.onLine) return;
+      if (mapOpen || isExplanationBusy || !(pdfDataUrl || fullText) || recordOpeningStartedRef.current === activeRecordCard.id || !navigator.onLine) return;
 
       recordOpeningStartedRef.current = activeRecordCard.id;
       const levelLabel = activeRecordCard.partIndex == null
@@ -2455,7 +2473,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
         buildLectureReadingOptions(),
         { appendUserWhenOverride: false }
       );
-  }, [activeRecordCard?.id, messages.length, recordDeck?.view, studyStyle, isChatLoading, externalBusy, pdfDataUrl, fullText]);
+  }, [activeRecordCard?.id, messages.length, recordDeck?.view, studyStyle, isChatLoading, externalBusy, pdfDataUrl, fullText, mapOpen]);
 
   const handleShowTakeaways = async () => {
       if (messages.length === 0 || isExplanationBusy) return;
@@ -2619,9 +2637,12 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
     const cards = recordDeck.orderedCardIds.map((id) => recordDeck.cards[id]).filter(Boolean);
     const completedCount = cards.filter((card) => card.status === 'completed').length;
     const inProgressCount = cards.filter((card) => card.status === 'in_progress').length;
-    if (mobile) return <SkimRecordShelf key={readingSessionKey} route={readingRoute} deck={recordDeck}
+    if (mobile) return <SkimRecordShelf key={mapIdentity} route={readingRoute} deck={recordDeck}
+      material={mapMaterial} onRepartition={onRepartition}
       busy={isExplanationBusy || isGeneratingRoute} onOpenRecord={onOpenRecord} onEnrich={onReadingRouteChange}
       renderPractice={renderPractice} title={lectureName} onPage={onJumpToPage} />;
+    if (skimContentType==='lecture' && readingRoute) return <LectureSectionList deck={recordDeck}
+      route={readingRoute} onOpenRecord={onOpenRecord} busy={isExplanationBusy||isGeneratingRoute}/>;
     return (
       <div className="flex h-full flex-col border-l border-stone-100 bg-white">
         <div className="border-b border-stone-100 px-5 py-4">
@@ -2863,12 +2884,14 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
       {mobileImmersive && mobileTools?.target && createPortal(mobileReadingTools, mobileTools.target)}
       {mapOpen && <ReaderMapDialog onClose={closeMap}>
         {readingRoute?.nodes.length || activeRecordCard ?
-          <SkimRecordShelf key={readingSessionKey} route={readingRoute} deck={activeRecordCard ? recordDeck : null}
+          <SkimRecordShelf key={mapIdentity} route={readingRoute} deck={activeRecordCard ? recordDeck : null}
+            autoBuild material={mapMaterial} onRepartition={onRepartition}
             messages={messages} title={lectureName} busy={isExplanationBusy || isGeneratingRoute}
             renderPractice={renderPractice && (card => <div onClick={event => {
               if ((event.target as Element).closest('button')) closeMap();
             }}>{renderPractice(card)}</div>)}
-            onEnrich={onReadingRouteChange} tools={<CloseReaderMap onClick={closeMap}/>}
+            onEnrich={onReadingRouteChange && (route=>onReadingRouteChange(activeRecordCard?route:fitRequestedSections(route)))}
+            tools={<CloseReaderMap onClick={closeMap}/>}
             onPage={onJumpToPage && (page => { closeMap(); setFocusMode(false); onJumpToPage(page); })}
             onMessage={showMapMessage}
             onOpenRecord={(id,page,messageId) => {
@@ -3184,7 +3207,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                         </div>
                                         {onRegenerateStudyMap && quizSelectedOption === quizData.correctIndex ? (
                                             <>
-                                                <p className="text-xs font-bold text-stone-500 mb-2">选择模块数</p>
+                                                <p className="text-xs font-bold text-stone-500 mb-2">选择领读段数</p>
                                                 {isRegeneratingMap ? (
                                                     <div className="flex items-center justify-center gap-2 py-4 text-stone-500 text-sm">
                                                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -3194,7 +3217,7 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
                                                     <div className="flex flex-col gap-2">
                                                         {studyStyleSelector}
                                                         {auxiliaryMaterialSelector}
-                                                        <label className="text-xs text-stone-500 mb-1">用几个模块解读本文（2～7）</label>
+                                                        <label className="text-xs text-stone-500 mb-1">领读分成几段（2～7）</label>
                                                         <select
                                                             value={selectedModuleCount}
                                                             onChange={(e) => setSelectedModuleCount(Number(e.target.value))}

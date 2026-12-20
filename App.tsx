@@ -30,6 +30,7 @@ import { refreshStudyIfClean } from '@/services/firebase';
 import { listenForCompanionCalendar } from '@/services/companionCalendar';
 import { updateReadingMessages } from '@/features/reader/skim/readingSessionUpdates';
 import { SkimRecordShelf } from '@/features/reader/skim/SkimRecordShelf';
+import { completionRanges, regroupRecords } from '@/features/learningMap/lectureSections';
 import { SessionTabInk, type SessionTabInkPosition } from '@/features/reader/motion/SessionTabInk';
 import '@/features/reader/readingWorkspaceShell.css';
 import { TutorChat, TUTOR_OPENING_TEXT } from '@/features/tutor/TutorChat';
@@ -562,6 +563,19 @@ const App: React.FC = () => {
   }, [activeSkim, skimActiveLoading, skimSessions, updateActiveSkimSession]);
   const setSkimAuxiliaryMaterial = useCallback((next: SkimAuxiliaryMaterial | null) => updateActiveSkimSession(s => ({ ...s, auxiliaryMaterial: next })), [updateActiveSkimSession]);
   const setSkimReadingRoute = useCallback((route: SkimReadingRoute | null) => updateActiveSkimSession(s => ({ ...s, readingRoute: route })), [updateActiveSkimSession]);
+  // One state transition for both the pace and the transcripts: autosave
+  // must never observe new brackets with the old deck, or vice versa.
+  const repartitionReading = useCallback((route: SkimReadingRoute) => {
+    updateActiveSkimSession(s => {
+      if (!route.conceptMap || !route.moduleCount || route.id!==s.readingRoute?.id) return s;
+      const deck=s.recordDeck;
+      if(s.studyStyle==='records' && deck?.routeId!==route.id)return s;
+      return {
+        ...s, readingRoute:route, moduleCount:route.moduleCount,
+        ...(deck && deck.routeId===route.id ? {recordDeck:regroupRecords(deck,route,buildSkimRecordDigest)} : {}),
+      };
+    });
+  }, [updateActiveSkimSession]);
   const setSkimStudyStyle = useCallback((studyStyle: SkimStudyStyle) => {
     if (activeSkim.studyStyle === 'records' && (activeSkim.recordDeck || activeSkim.stage === 'reading')) return;
     if (studyStyle === 'continuous') {
@@ -673,6 +687,7 @@ const App: React.FC = () => {
       if (!card) return previous;
       return {
         ...previous,
+        completedRanges: completionRanges(previous,{card,completed}),
         cards: {
           ...previous.cards,
           [card.id]: {
@@ -4350,6 +4365,8 @@ const App: React.FC = () => {
           onAuxiliaryMaterialChange={setSkimAuxiliaryMaterial}
           readingRoute={activeSkim.readingRoute ?? null}
           onReadingRouteChange={setSkimReadingRoute}
+          onRepartition={repartitionReading}
+          mapSessionKey={JSON.stringify([fileHash,currentSessionId,activeSkim.id])}
           studyStyle={activeSkim.studyStyle ?? 'continuous'}
           onStudyStyleChange={setSkimStudyStyle}
           recordDeck={activeSkim.recordDeck ?? null}
@@ -5432,6 +5449,9 @@ const App: React.FC = () => {
                       title={fileName}
                       busy={skimActiveLoading || remoteReadingBusy || refreshingReading || recoveryBusy}
                       onEnrich={setSkimReadingRoute}
+                      material={{source:pdfDataUrl||fullPdfText,pages:pdfPageTexts,
+                        pageStart:activeSkim.pageRangeStart??1,pageEnd:activeSkim.pageRangeEnd??slides.length}}
+                      onRepartition={repartitionReading}
                       onOpenRecord={handleOpenSkimRecord}
                     />
                   ) : commonSlideViewer}
