@@ -71,6 +71,7 @@ export function lectureSegments(route:SkimReadingRoute,scope:PageScope,en:boolea
     const topics=topicsIn(map,bounds);
     return {
       id:'module-'+(i+1),
+      pageStart:bounds.pageStart,
       title:('title' in mod && typeof mod.title==='string' && mod.title) ||
         segmentTitle(topics.filter(t=>!t.parentId),en) || (en?'Section ':'第 ')+(i+1)+(en?'':' 段'),
       range: displayRange(bounds,en),

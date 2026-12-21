@@ -1,0 +1,226 @@
+.lm-valley {
+  --sky: #96d9eb;
+  --haze: #fff6d9;
+  --sand: #ffe0a1;
+  --sun: #ffbf4d;
+  --ivory: #fffae8;
+  --far: #b0d7d1;
+  --mt: #8bbdbd;
+  --mts: #70aab0;
+  --ice: #fff9df;
+  --distant: #569b98;
+  --grass1: #d5e690;
+  --grass2: #a8cd71;
+  --grass3: #77b071;
+  --field: #efcf65;
+  --water: #76d5cd;
+  --deepwater: #3faab7;
+  --foam: #e8fbee;
+  --bark: #805138;
+  --timber: #344c47;
+  --pine: #1a5952;
+  --treemid: #32856b;
+  --treehi: #76aa52;
+  --wood: #cd8443;
+  --slate: #7b9086;
+  --stone: #bfbea0;
+  --wall: #efb967;
+  --tile: #d7552c;
+  --gold: #ffb52f;
+  --bank: #cda956;
+  --trail: #fff0b8;
+  --trail-dot: #c38232;
+  --roof: #358da0;
+  --catline: #643920;
+  --fur: #ffb657;
+  --cream: #fff9de;
+  --stripe: #d87129;
+  --blush: #ff9377;
+  --leather: #ae6331;
+  --scarf: #26927d;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(100deg, var(--haze), var(--sky));
+}
+.lm-scene {
+  /* Keep a clear patch of sky above the mill for long lecture questions. */
+  position: relative;
+  --scene-height: clamp(308px, min(47cqw, 51cqh, 100cqh - 438px), 620px);
+  height: var(--scene-height);
+  margin-top: calc(-1 * clamp(46px, min(9cqw, 8.4cqh), 118px));
+}
+.lm-scene .lv-view {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  mask-image: linear-gradient(transparent,#000 10%);
+}
+.lm-valley .lm-heading {
+  position: relative;
+  z-index: 1;
+  padding: clamp(14px, 2.3cqw, 30px) var(--lm-pad) 0;
+  pointer-events: none;
+  color: #173f38;
+  width: 64%;
+  text-shadow: 0 1px 6px #fffbea;
+}
+.lm-valley .lm-heading h2 {
+  font: 900 clamp(23px, 3.65cqw, 40px)/1.2 "Songti SC", "STZhongsong", "Noto Serif CJK SC", SimSun, serif;
+  letter-spacing: .02em;
+  -webkit-text-stroke: .018em;
+  text-wrap: balance;
+}
+.lm-valley .lm-heading p {
+  margin: 6px 0 0;
+  font-weight: 500;
+  font-size: clamp(13px, 1.68cqw, 18px);
+  line-height: 1.42;
+  text-wrap: pretty;
+}
+.lm-valley .lm-heading::before {
+  content: '';
+  position: absolute;
+  inset: 0 -10% -20px 0;
+  z-index: -1;
+  background: radial-gradient(ellipse at 18% 30%, #fff8dffa, #fff8dfaa 45%, transparent 72%);
+}
+.lm-site {
+  display: flex;
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  translate: -50% -50%;
+  flex-direction: column;
+  justify-content: end;
+  align-items: center;
+  width: 22%;
+  height: 10%;
+  z-index: 1;
+  touch-action: manipulation;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.lm-site .lm-pin {
+  border-radius: 50%;
+  width: clamp(13px,2.05cqw,22px);
+  aspect-ratio: 1;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 3px solid var(--lm-paper);
+  background: var(--lm-green);
+  box-shadow: 0 0 0 1.8px var(--lm-green), 0 3px 4px #123d3223;
+}
+.lm-site .lm-sign {
+  position: absolute;
+  top: calc(50% + clamp(11px, 1.72cqw, 18px));
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: max-content;
+  max-width: 100%;
+  background: var(--lm-paper);
+  color: var(--lm-ink);
+  font: 700 clamp(13px,1.8cqw,18px)/1.3 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  padding: 7px 10px;
+  border-radius: 11px;
+  box-shadow: 0 2px 0 #80513866, 0 4px 10px #123d3223;
+  transition: transform .2s;
+}
+.lm-site .lm-sign > span {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-wrap: balance;
+}
+.lm-site .lm-sign::before {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  top: -3px;
+  left: calc(50% - 4px);
+  transform: rotate(45deg);
+  background: inherit;
+}
+.lm-site[aria-pressed=true] .lm-sign {
+  color: #fffef4;
+  background: var(--lm-strong);
+  box-shadow: 0 2px 0 var(--timber), 0 0 0 2px var(--lm-paper), 0 4px 8px #123d3223;
+}
+.lm-site[aria-current] .lm-pin {
+  background: var(--gold);
+  box-shadow: 0 0 0 2px var(--tile), 0 0 0 6px #ffe0a194;
+}
+.lm-site .lm-monument, .lm-site .lm-cat, .lm-site .lm-shine {
+  position: absolute;
+  width: min(76%, 18cqh);
+  height: auto;
+  bottom: calc(50% + clamp(7px, 1.2cqw, 16px));
+  filter: drop-shadow(0 3px 1px #123d3223);
+  transition: transform .28s;
+  transform-origin: center bottom;
+  overflow: visible;
+}
+.lm-site[data-place=mill] .lm-monument, .lm-site[data-place=star] .lm-monument {
+  width: min(65%, 15cqh);
+}
+.lm-site .lm-cat {
+  width: min(58%, 15cqh);
+  animation: lv-hello 4.5s ease-in-out infinite;
+}
+.lm-site:not([data-place=hut]) .lm-cat {width: min(43%, 11cqh); right: 46%}
+.lm-site .lm-shine {
+  color: var(--cream);
+  width: min(21%, 5cqh);
+  bottom: calc(50% + min(7cqw, 8cqh));
+  right: 5%;
+  animation: lv-sparkle 3.8s ease-in-out infinite;
+}
+.lv-rotor { animation: lv-turn 24s linear infinite; transform: rotate(-30deg) }
+.lv-wheel { animation: lv-turn 16s linear infinite }
+@keyframes lv-turn{from{transform:rotate(-30deg)}to{transform:rotate(330deg)}}
+@keyframes lv-hello{0%,77%,100%{transform:rotate(-2deg)}83%{transform:translateY(-3px) rotate(4deg)}90%{transform:rotate(2deg)}}
+@keyframes lv-sparkle{0%,100%{transform:scale(.9)}32%{transform:scale(1.14)}60%{transform:scale(.76)}}
+@media (hover:hover) {
+  .lm-site:hover .lm-monument { transform: scale(1.07) rotate(2deg) }
+  .lm-site:hover .lm-sign { transform: translateY(-2px) }
+}
+@media (prefers-reduced-motion:reduce) {
+  .lm-valley .lm-site *, .lv-rotor, .lv-wheel { animation: none; transition: none }
+}
+@container learning-map (max-height: 840px) {
+  .lm-valley .lm-heading { padding-top: 17px }
+  .lm-valley .lm-heading h2 { font-size: clamp(23px, 3.5cqw, 34px) }
+  .lm-site .lm-sign { font-size: clamp(13px, 1.8cqw, 16px); padding-block: 6px }
+  .lm-site[data-place=mill] .lm-monument { width: min(65%, 12.8cqh) }
+}
+@container learning-map (max-width: 620px) {
+  .lm-valley .lm-heading { width: 100% }
+  .lm-valley .lm-heading h2 { font-size: 22px }
+  .lm-valley .lm-heading p { margin-top: 4px }
+  .lm-scene { margin-top: -45px }
+  .lm-site { width: 26% }
+  .lm-site .lm-sign { font-size: 12px; padding: 6px 7px; border-radius: 8px }
+  .lm-site .lm-sign svg { display: none }
+  .lm-site .lm-cat { width: 64% }
+  .lm-site:not([data-place=hut]) .lm-cat { width: 48% }
+  .lv-sun { transform: scale(1.12,.75) }
+}
+@container learning-map (max-width: 390px) {
+  .lm-site[data-place=hut] { left: 15% }
+  .lm-site[data-place=star] { left: 85% }
+  .lm-site .lm-sign { padding-inline: 5px }
+  .lv-sun { transform: translate(64px,0) scale(1.06,.61) }
+}
+/* The background fills the window while the sun stays round. */
+@supports (transform: scaleX(calc(1px / 1px))) {
+  @container learning-map (min-width: 621px) {
+    .lv-sun { transform: scaleX(calc(var(--scene-height) / 47cqw)) }
+  }
+}

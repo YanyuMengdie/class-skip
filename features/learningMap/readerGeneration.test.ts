@@ -86,7 +86,7 @@ describe('knowledge points from the lecture source', () => {
   };
   const graph = {
     question: 'What limits the speed of this reaction?', layout: 'sequence',
-    nodes: [{ ...rate, id: 'm1', branches: [assay] }, { ...plateau, branches: [] }],
+    nodes: [{ ...rate, id: 'm1', landmark: 'Measure speed', branches: [assay] }, { ...plateau, branches: [] }],
   };
   it('generates concepts and the original module records in one call with separate identities and counts', async () => {
     respond({ ...header, nodes: [first, second], conceptMap: graph });
@@ -98,6 +98,8 @@ describe('knowledge points from the lecture source', () => {
     expect(map.question).toBe(graph.question);
     expect(map.nodes).toHaveLength(3);
     const [main, side, last] = map.nodes;
+    expect(main.landmark).toBe('Measure speed');
+    expect(side.landmark).toBeUndefined();
     expect(main.id).toMatch(/^concept-7-/);
     expect(main).toMatchObject({ title: rate.title, subtitle: 'v₀', question: rate.question, icon: 'time', illustration: rate.illustration });
     expect(side).toMatchObject({ title: assay.title, parentId: main.id, relation: assay.relation, sources: [{ page: 7, end: 7 }] });

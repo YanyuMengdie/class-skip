@@ -2899,13 +2899,24 @@ export const SkimPanel: React.FC<SkimPanelProps> = ({
           <SkimRecordShelf key={mapIdentity} route={readingRoute} deck={activeRecordCard ? recordDeck : null}
             autoBuild material={mapMaterial} onRepartition={onRepartition}
             messages={messages} title={lectureName} busy={isExplanationBusy || isGeneratingRoute}
-            renderPractice={renderPractice && (card => <div onClick={event => {
+            renderPractice={renderPractice && (card => <div onClickCapture={event => {
               if ((event.target as Element).closest('button')) closeMap();
             }}>{renderPractice(card)}</div>)}
             onEnrich={onReadingRouteChange && (route=>onReadingRouteChange(activeRecordCard?route:fitRequestedSections(route)))}
             tools={<CloseReaderMap onClick={closeMap}/>}
             onPage={onJumpToPage && (page => { closeMap(); setFocusMode(false); onJumpToPage(page); })}
             onMessage={showMapMessage}
+            onAsk={!messages.at(-1)?.skimKnowledgeExtraction ? node => {
+              closeMap();
+              if (!input.trim()) setInput(english ? `Could you explain “${node.title}” in a little more detail?`
+                : `能把「${node.title}」再讲得简单一点吗？`);
+              if (mobileImmersive) setMobileAskOpen(true);
+              requestAnimationFrame(() => chatInputRef.current?.focus({ preventScroll: true }));
+            } : undefined}
+            onContinue={!messages.at(-1)?.skimKnowledgeExtraction && !isRegeneratingMap ? () => {
+              closeMap();
+              void handleSend('继续领读', 'reading');
+            } : undefined}
             onOpenRecord={(id,page,messageId) => {
               closeMap();
               if (id !== activeRecordCard?.id) onOpenRecord?.(id,page,messageId);

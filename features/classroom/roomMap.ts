@@ -41,9 +41,11 @@ export function parseRoomMap(raw:unknown,pages:Record<string,Page>,docs:Material
       return;
     }
     const parent=byIndex.get(item.parent);
+    const landmark=clip(item.landmark,36);
     const steps=Array.isArray(item.illustration)?item.illustration.slice(0,3).map((v:unknown)=>clip(v,64)).filter(Boolean):[];
     const node:LearningNode={
       id:'N'+(i+1),title,summary,relation,sources,parentId:parent&&!parent.parentId?parent.id:undefined,
+      ...(landmark && !parent ? {landmark} : {}),
       subtitle:clip(item.subtitle,32)||undefined,question:clip(item.question,160)||undefined,
       icon:icons.has(item.icon)?item.icon:undefined,illustration:steps.length>=2?steps:undefined
     };

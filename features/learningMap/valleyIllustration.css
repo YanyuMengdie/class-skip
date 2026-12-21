@@ -1,0 +1,91 @@
+button.lm-illustration {
+  container: lm-illustration / inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px;
+  border: 0;
+  border-radius: 17px;
+  width: 100%;
+  min-width: 0;
+  min-height: 142px;
+  background: #f6f7ee;
+  color: #1e3c38;
+  font: inherit;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+button.lm-illustration:hover { background: #e8f4e9; }
+.lm-illustration .lmi-cycle { width: 100%; max-width: 315px; height: 100px; }
+.lm-illustration .lmi-particle {
+  animation: lmi-travel 1.8s ease-in-out both;
+  stroke-dashoffset: -.5;
+}
+@keyframes lmi-travel {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -.997; }
+}
+.lm-illustration .lmi-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: #155c4d;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.lm-illustration .lmi-steps {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.45;
+}
+.lm-illustration .lmi-step {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 5px;
+  border-radius: 11px;
+  text-wrap: balance;
+  transition: background .25s;
+}
+.lm-illustration .lmi-step[data-playing="true"] { background: #ffe6ab; color: #783818; }
+.lm-illustration .lmi-step svg { width: 48px; height: 40px; }
+.lm-illustration .lmi-step + .lmi-step::before {
+  content: "";
+  position: absolute;
+  top: 24px;
+  left: calc(20px - 50%);
+  width: calc(100% - 44px);
+  border-top: 2px dashed #8ba69b;
+}
+.lm-illustration .lmi-steps[data-stacked="true"] { flex-direction: column; gap: 0; }
+.lm-illustration .lmi-steps[data-stacked="true"] .lmi-step {
+  flex-direction: row;
+  text-align: left;
+  gap: 9px;
+  padding: 3px 6px;
+}
+.lm-illustration .lmi-steps[data-stacked="true"] svg { width: 33px; height: 29px; }
+.lm-illustration .lmi-steps[data-stacked="true"] .lmi-step::before { display: none; }
+@container lm-illustration (max-width: 225px) {
+  .lm-illustration .lmi-steps { flex-direction: column; gap: 0; }
+  .lm-illustration .lmi-step { flex-direction: row; text-align: left; padding: 3px; }
+  .lm-illustration .lmi-step svg { width: 33px; height: 29px; }
+  .lm-illustration .lmi-step::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lm-illustration .lmi-particle { animation: none; }
+  .lm-illustration .lmi-step { transition: none; }
+}

@@ -42,6 +42,9 @@ function response(items:unknown[],ok=true){
 }
 describe('classroom learning map',()=>{
   it('connects concepts across books and attaches evidence to the merged parent',()=>{
+    const signed=parseRoomMap({...raw,nodes:raw.nodes.map(n=>({...n,landmark:'Capacity'}))},pages,docs);
+    expect(signed.nodes[0].landmark).toBe('Capacity');
+    expect(signed.nodes[1].landmark).toBeUndefined();
     expect(route.nodes.map(n=>n.title)).toEqual(['工作记忆','数字广度','组块']);
     expect(route.nodes[0].sources).toMatchObject([{docId:a.id,label:'L03 · P1',quote:ref.quote},{docId:b.id,page:1}]);
     expect(route.nodes[1].parentId).toBe(route.nodes[0].id);

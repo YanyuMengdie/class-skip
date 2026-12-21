@@ -64,6 +64,7 @@ export function lectureConceptInstruction({ pageStart, pageEnd, sourcePageStart 
 5. 节点的 question 是一个自然、具体的小问题，以问号结尾。summary 用一两句口语回答，讲清为什么，保留必要条件。illustration 用 2–3 个短语把原文中的直观过程、推理或对比串起来，每步约 4–12 个汉字或 2–7 个英文词。不要发明数字、类比或例子。
 6. icon 按内容选 bind 结合、time 时间、vial 实验、curve 曲线、slope 斜率、top 上限、loop 循环、energy 能量、block 阻碍、tune 调节、half 半值、coop 协同，其他主题用 generic。只输出图标名，不要画图或写代码。
 7. pageStart、pageEnd 是此知识点真正出现的最小连续应用内页码范围，单页两值相同。主干不要把所有旁支的页码都包进去。知识点之间可共页、可跳过空白页。不能照搬分段范围、猜页码、覆盖附件外的内容。无法核对原文时返回空 nodes。
+8. 给地图标出 1–4 个容易记住的主题路标，通常 4 个。第一个主干和每次主题变化的第一个主干填写 landmark，其余主干填空字符串。路标用 3–7 个汉字或 1–3 个英文词概括这一组在回答什么，例如“原料从哪来”。不要写地点、编号或章节名。只看知识联系，完全不受领读分段影响，不为凑路标增删知识点。
 所有文字用当前应用语言和纯文本，不写 Markdown、HTML、学习建议、操作指令或聊天进度。只输出规定的 JSON。`;
 }
 
@@ -88,8 +89,8 @@ export function lectureConceptSchema(scope: LectureConceptScope) {
         type: Type.ARRAY,
         items: {
           type: Type.OBJECT,
-          properties: { ...properties, branches: { type: Type.ARRAY, items: branch } },
-          required: [...required, 'branches'],
+          properties: { ...properties, landmark: text, branches: { type: Type.ARRAY, items: branch } },
+          required: [...required, 'landmark', 'branches'],
         },
       },
     },
@@ -142,11 +143,13 @@ export function readLectureConceptMap(
     ids.add(id);
     const icon = typeof data.icon === 'string' && conceptIcons.includes(data.icon) ? data.icon : 'generic';
     const steps = Array.isArray(data.illustration) ? data.illustration.map(step => conceptText(step, 80)) : [];
+    const landmark = !parentId && conceptText(data.landmark, 36);
     const range = page === end ? String(page) : page + '–' + end;
     const source = language === 'en' ? (page === end ? 'Page ' : 'Pages ') + range : '第 ' + range + ' 页';
     nodes.push({
       id, title, question, summary, relation, icon, sources: [{ page, end, label: source }],
       ...(parentId ? { parentId } : {}),
+      ...(landmark ? { landmark } : {}),
       ...(subtitle && subtitle !== title ? { subtitle } : {}),
       ...(steps.length >= 2 && steps.length <= 3 && steps.every(Boolean) ? { illustration: steps } : {}),
     });

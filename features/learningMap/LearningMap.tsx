@@ -1,365 +1,280 @@
-import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Brain, ChartLine, ChevronDown,
-  CircleHelp, Clock, Compass, CornerUpLeft, FileText, Flag, FlaskConical, GitBranch, Globe,
-  Layers, Lightbulb, Map as MapIcon, MapPin, MessageCircleQuestion, Network, Scale,
-  Search, Shapes, Split, Target, Zap,
+  ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft,
+  FileText, GitBranch, ListTree, Map as MapIcon, MapPin, MessageCircleQuestion, PenLine, X,
 } from 'lucide-react';
 import type { LearningMapProps, LearningNode, LearningSegment } from './model';
+import { ValleyTrail, valleyStops } from './ValleyTrail';
+import { ValleyIllustration } from './ValleyIllustration';
 import './learningMap.css';
 
-// Sketches are small, local path definitions. Lecture data can select a name only.
-const glyphs: Record<string, string> = {
-  bind: 'M3 17C1 9 6 4 11 5L12 11Q15 16 19 11L20 6C28 6 31 16 26 22C19 31 5 28 3 17Z M13 2L18 2L18 7Q15.5 11 13 7Z',
-  time: 'M15 6a10 10 0 1 0 .01 0M12 2h6M15 2v4M23 8l2-2M15 11v6l5 3',
-  vial: 'M9 3h12M12 3v9L5 24Q4 27 8 27h14Q26 27 25 24L18 12V3M10 17q3-2 6 0t5 0M14 21h.1M19 23h.1',
-  curve: 'M3 3v23h24M4 25C7 12 11 7 26 6M5 5h3m3 0h3m3 0h3m3 0h3',
-  slope: 'M8 3v24M2 23h26M3 24L26 4M13 12h.1M17 14h.1M23 5h.1',
-  top: 'M4 26V4M4 26h23M5 25Q8 10 26 9M4 5h23M19 17l3-3 3 3m-3-3v9',
-  loop: 'M26 14A11 11 0 0 0 6 8L4 12M4 5v7h7M4 17a11 11 0 0 0 20 5l2-4M26 25v-7h-7M12 15a3 3 0 1 0 .01 0',
-  energy: 'M3 23h4C12 23 10 4 16 4s3 20 11 20M3 23h4c5 0 4-10 9-10s4 11 11 11',
-  block: 'M15 3a12 12 0 1 0 .01 0M7 7l16 16',
-  tune: 'M4 7h5m6 0h11M4 15h13m6 0h3M4 23h3m6 0h13M12 4a3 3 0 1 0 .01 0M20 12a3 3 0 1 0 .01 0M10 20a3 3 0 1 0 .01 0',
-  half: 'M3 4v22h24M4 25C7 12 11 7 26 6M5 15h5v10M10 13a2 2 0 1 0 .01 0',
-  coop: 'M4 3v23h23M5 24C21 24 10 6 26 6',
-};
-const icons = {
-  book: BookOpen, bookopen: BookOpen, brain: Brain, chart: ChartLine, chartline: ChartLine,
-  clock: Clock, compass: Compass, flag: Flag, flask: FlaskConical, branch: GitBranch, globe: Globe,
-  layers: Layers, lightbulb: Lightbulb, idea: Lightbulb, network: Network, question: CircleHelp,
-  scale: Scale, search: Search, shapes: Shapes, split: Split, target: Target, zap: Zap,
-};
-
-function Sketch({ name, fallback }: { name?: string; fallback?: typeof Compass }) {
-  const key = name?.toLowerCase().replace(/[-_ ]/g, '') || '';
-  if (Object.hasOwn(glyphs, key)) return (
-    <svg className="lm-sketch" viewBox="0 0 30 30" fill="none" stroke="currentColor"
-      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d={glyphs[key]} />
-    </svg>
-  );
-  const Icon = Object.hasOwn(icons, key) ? icons[key as keyof typeof icons] : fallback;
-  return Icon ? <Icon className="lm-sketch" strokeWidth={1.5} aria-hidden /> : null;
-}
-
-/** Segment changes affect the brackets, never the topology or order of the map. */
-function groupTopics(nodes: LearningNode[], segments: LearningSegment[]) {
-  const owner = new Map<string, LearningSegment>();
-  for (const segment of segments) {
-    for (const id of segment.nodeIds) if (!owner.has(id)) owner.set(id, segment);
-  }
-  const groups = new Map<string, LearningNode[]>();
-  for (const node of nodes) if (!node.parentId) groups.set(node.id, []);
-  for (const node of nodes) {
-    if (!node.parentId) continue;
-    const siblings = groups.get(node.parentId);
-    if (siblings) siblings.push(node);
-    else groups.set(node.id, []);
-  }
-  const rows = nodes.filter(n => groups.has(n.id)).map((node, index) => {
-    const branches = groups.get(node.id)!;
-    const segment = owner.get(node.id) ?? branches.map(n => owner.get(n.id)).find(Boolean);
-    if (segment) {
-      owner.set(node.id, segment);
-      for (const branch of branches) if (!owner.has(branch.id)) owner.set(branch.id, segment);
-    }
-    return { node, branches, segment, left: index % 4 < 2 };
+// Use only existing answers from this map. This quick check is deliberately
+// separate from the scored exercises in the reader.
+function Recall({ selected, nodes, en }: { selected: LearningNode; nodes: LearningNode[]; en: boolean }) {
+  const [choices] = useState(() => {
+    const others = nodes.filter(n => n.question && n.question !== selected.question
+      && n.summary && n.summary.trim() !== selected.summary.trim());
+    if (!others.length) return [];
+    const other = others[Math.floor(Math.random() * others.length)];
+    return Math.random() < .5 ? [selected, other] : [other, selected];
   });
-  return { rows, owner };
+  const [choice, setChoice] = useState<string>();
+  if (!choices.length) return <p>{en ? 'Try explaining it in your own words before checking the answer.' : '先试着用自己的话回答，再对照讲解。'}</p>;
+  return <div className="lm-quiz">
+    <span>{en ? 'Which answer went with this question?' : '刚才的讲解里，哪句话回答了这个问题？'}</span>
+    {choices.map((n, i) => <button key={n.id} type="button" aria-pressed={choice === n.id}
+      data-correct={choice === n.id ? n.id === selected.id : undefined} onClick={() => setChoice(n.id)}>
+      <strong>{i ? 'B' : 'A'}</strong>{n.summary}
+    </button>)}
+    {choice && <output>{choice === selected.id ? (en ? 'Correct!' : '答对了！')
+      : (en ? 'That answers a different question. Try again.' : '这句话回答的是另一个问题，再试一次。')}</output>}
+  </div>;
 }
-
-const noSegments: LearningSegment[] = [];
 
 export function LearningMap({
-  route, position, title, range, language = 'zh', initialId, tools, onReturn, onDetour, onSource,
-  renderActions, renderStatus, segments = noSegments, segmentCount = segments.length,
+  route, position, title, heading, range, language = 'zh', initialId, tools, onReturn, onDetour, onSource,
+  renderActions, renderStatus, segments = [], segmentCount = segments.length,
   onSegmentCountChange, maxSegments = 7, onSegment, segmentActionLabel, segmentDisabled,
 }: LearningMapProps) {
   const t = (zh: string, en: string) => language === 'zh' ? zh : en;
-  const part = (segment: LearningSegment) => {
-    const i = segments.indexOf(segment) + 1;
-    return t(`第 ${i} 段`, `Part ${i}`);
-  };
-  const { rows, owner } = useMemo(() => groupTopics(route.nodes, segments), [route.nodes, segments]);
-  const [focusId, setFocusId] = useState<string>();
-  const [previewId, setPreviewId] = useState(initialId);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const focus = segments.find(s => s.id === focusId);
-  const focusIndex = focus ? segments.indexOf(focus) : -1;
-  const parallel = route.layout === 'parallel';
-  const main = route.nodes.find(n => n.id === position.mainId);
-  const detour = route.nodes.find(n => n.id === position.detourId);
-  const scope = focus ? route.nodes.filter(n => owner.get(n.id) === focus) : route.nodes;
-  const visible = focus ? groupTopics(scope, [focus]).rows : rows;
-  const selected = scope.find(n => n.id === previewId)
-    ?? scope.find(n => n === detour) ?? scope.find(n => n === main) ?? scope[0];
-  const parent = selected?.parentId && route.nodes.find(n => n.id === selected.parentId);
-  const selectedPart = selected && owner.get(selected.id);
+  const { nodes } = route;
+  const main = nodes.find(n => n.id === position.mainId);
+  const detour = nodes.find(n => n.id === position.detourId);
+  const seen = new Set(position.coveredIds);
+  const stops = valleyStops(route);
+  const [previewId, setPreviewId] = useState<string>();
+  const [emptyId, setEmptyId] = useState<string>();
+  const [overview, setOverview] = useState(false);
+  const [recallId, setRecallId] = useState<string>();
+  const indexId = useId();
   const detailId = useId();
-  const board = useRef<HTMLDivElement>(null);
-  const detail = useRef<HTMLElement>(null);
-  const active = useRef<HTMLButtonElement>(null);
+  const indexButton = useRef<HTMLButtonElement>(null);
+  const indexPanel = useRef<HTMLDivElement>(null);
+  const chips = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
 
-  // Bring the preview into view inside this map, without scrolling the PDF or chat.
-  function reveal() {
-    if (!board.current || !active.current) return;
-    const bounds = board.current.getBoundingClientRect();
-    const target = active.current.getBoundingClientRect();
-    if (target.top < bounds.top + 4 || target.bottom > bounds.bottom - 4) {
-      board.current.scrollTop += target.top - bounds.top - Math.max(4, (bounds.height - target.height) / 2);
+  // Only the chat can change position. Browsing, practising and regrouping
+  // are local, and must never commit a teaching mark.
+  const empty = segments.find(s => s.id === emptyId && !s.nodeIds.length);
+  const selected = empty ? undefined : nodes.find(n => n.id === previewId)
+    ?? main ?? nodes.find(n => n.id === initialId) ?? detour ?? nodes[0];
+  const segment = empty || segments.find(s => selected && s.nodeIds.includes(selected.id));
+  const index = segment ? segments.indexOf(segment) : -1;
+  const visible = segment ? nodes.filter(n => segment.nodeIds.includes(n.id)) : nodes;
+  const parent = selected?.parentId ? nodes.find(n => n.id === selected.parentId) : undefined;
+  const previous = !parent && selected && route.layout !== 'parallel'
+    ? nodes.slice(0, nodes.indexOf(selected)).reverse().find(n => !n.parentId) : undefined;
+  const related = parent || previous;
+  const isMulti = nodes.some(n => n.sources.some(s => !!s.docId));
+  const part = (s: LearningSegment) => {
+    const n = segments.indexOf(s) + 1;
+    return t(`第 ${n} 段`, `Part ${n}`);
+  };
+  const counts = Array.from({ length: maxSegments }, (_, i) => i + 1)
+    .filter(n => n > 1 || segmentCount === 1 || maxSegments === 1);
+  if (!counts.includes(segmentCount)) counts.push(segmentCount);
+
+  function preview(node: LearningNode) {
+    setEmptyId(undefined);
+    setPreviewId(node.id);
+    setRecallId(undefined);
+    if (overview) {
+      setOverview(false);
+      indexButton.current?.focus({ preventScroll: true });
+    }
+  }
+
+  function browse(s: LearningSegment) {
+    const first = nodes.find(n => s.nodeIds.includes(n.id));
+    if (first) preview(main && s.nodeIds.includes(main.id) ? main : first);
+    else {
+      // Some page intervals have no first appearance of a concept.
+      setEmptyId(s.id);
+      setRecallId(undefined);
+      setOverview(false);
     }
   }
 
   useLayoutEffect(() => {
-    reveal();
-    if (detail.current) detail.current.scrollTop = 0;
-  }, [selected?.id, focus?.id, segmentCount]);
+    const panel = overview ? indexPanel.current : chips.current;
+    const active = panel?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (panel && active && panel.scrollHeight > panel.clientHeight) {
+      panel.scrollTop = active.offsetTop - (panel.clientHeight - active.clientHeight) / 2;
+    }
+  }, [overview, selected?.id, segmentCount]);
 
-  // Native dialogs may still be hidden when the map is first rendered.
-  useLayoutEffect(() => {
-    if (!board.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(board.current);
-    return () => observer.disconnect();
-  }, []);
-
-  function preview(node: LearningNode) {
-    if (focus) setFocusId(owner.get(node.id)?.id);
-    setPreviewId(node.id);
-    if (selected === node) reveal();
-    if (detail.current) detail.current.scrollTop = 0;
-  }
-
-  function zoom(next?: LearningSegment) {
-    setFocusId(next?.id);
-    if (selected) setPreviewId(selected.id);
-    if (board.current) board.current.scrollTop = 0;
-  }
-
-  const isMulti = route.nodes.some(n => n.sources.some(s => !!s.docId));
-  const pages = isMulti ? [] : route.nodes.flatMap(n => n.sources.flatMap(s => s.page ? [s.page, s.end || s.page] : []));
-  const extent = pages.length ? [Math.min(...pages), Math.max(...pages)] : [];
-  const numbers = [...new Set(extent)].join('–');
-  const pageRange = range || (numbers && t(`第 ${numbers} 页`, `p${extent[0] === extent[1] ? '' : 'p'}. ${numbers}`));
-  const entire = isMulti ? t('全部讲义', 'All lectures') : t('全讲', 'Full lecture');
-  const scopeLabel = (focus ? [part(focus), focus.range] : [entire, pageRange]).filter(Boolean).join(' · ');
-  const countOptions = Array.from({ length: maxSegments }, (_, i) => i + 1)
-    .filter(count => count > 1 || segmentCount === 1 || maxSegments === 1);
-  if (!countOptions.includes(segmentCount)) countOptions.push(segmentCount);
-
-  // An exact teaching page can differ from the beginning of the cited range.
-  // Only separate a terminal page label; keep multi-document references intact.
-  function landmark(isMain: boolean) {
-    const node = isMain ? main : detour;
-    const label = isMain ? position.mainLabel : position.detourLabel;
-    const match = !isMulti && label?.match(/(?:^| · )(第\s*(\d+)\s*页|(?:Page|P\.?)\s*(\d+))$/i);
-    const text = match ? label?.slice(0, -match[0].length) : label;
-    return {
-      node, text: text || node?.title || label,
-      page: match && (match[2] || match[3]),
-      suffix: match && (text || node) ? match[1] : '',
-    };
-  }
-  function location(isMain: boolean) {
-    const { node, text, suffix } = landmark(isMain);
-    if (!text) return null;
-    const Icon = isMain ? MapPin : MessageCircleQuestion;
-    const className = 'lm-location ' + (isMain ? 'lm-main' : 'lm-detour');
-    const status = isMain ? t('主线停在', 'Main thread') : t('我的追问', 'Follow-up');
-    const content = <>
-      <span><Icon size={15} aria-hidden />{status}{suffix && ' · ' + suffix}</span>
-      <strong>{text}</strong>
+  function mark(node: LearningNode) {
+    return <>
+      {node === main && <MapPin size={15} aria-label={t('主线', 'Main thread')} />}
+      {node === detour && <MessageCircleQuestion size={15} aria-label={t('追问', 'Follow-up')} />}
+      {node !== main && node !== detour && seen.has(node.id) && <Check size={15} aria-label={t('已讲过', 'Discussed')} />}
     </>;
-    return node
-      ? <button type="button" className={className} onClick={() => preview(node)} aria-pressed={selected === node}
-          title={t('在地图上定位', 'Locate on map') + ' · ' + node.title}>{content}</button>
+  }
+
+  // Exact teaching labels can identify a page inside a larger source range,
+  // or a discussion that could not be matched uniquely to a node.
+  function location(isMain: boolean) {
+    const node = isMain ? main : detour;
+    const label = (isMain ? position.mainLabel : position.detourLabel) || node?.title;
+    if (!label) return null;
+    const jump = isMain ? onReturn : onDetour;
+    const action = node && node !== selected ? () => preview(node) : jump;
+    const Icon = isMain ? MapPin : MessageCircleQuestion;
+    const status = isMain ? (node && node === selected ? t('主线讲到这里', 'Currently teaching') : t('主线停在', 'Main thread'))
+      : t('我的追问', 'Follow-up');
+    const content = <><Icon size={15} aria-hidden /><b>{status}</b><span>{label}</span>
+      {action && (action === jump ? <ArrowUpRight size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />)}</>;
+    const className = 'lm-location ' + (isMain ? 'lm-main' : 'lm-detour');
+    return action ? <button type="button" className={className} onClick={action}
+      title={action === jump ? t('回看讲解', 'View explanation') : t('在地图上定位', 'Locate on map')}>{content}</button>
       : <span className={className}>{content}</span>;
   }
 
-  function topic(node: LearningNode, i: number, branch = false) {
-    const covered = position.coveredIds.includes(node.id);
-    const tone = node === main ? 'lm-main' : node === detour ? 'lm-detour' : covered ? 'lm-covered' : '';
-    const fallback = branch ? undefined : parallel ? Split : !i ? Compass : i === visible.length - 1 ? Flag : BookOpen;
-    const page = node === main && node !== detour ? landmark(true).page
-      : node === detour && node !== main ? landmark(false).page : undefined;
-    const marker = node === main && node === detour ? t('主线 · 追问', 'Main · Follow-up')
-      : node === main ? t('主线', 'Main') : node === detour ? t('追问', 'Follow-up') : '';
-    const subtitle = marker ? marker + (page ? t(` · ${page} 页`, ` · p. ${page}`) : '')
-      : covered ? t('已讲过', 'Discussed') : node.subtitle;
-    return (
-      <button type="button" ref={selected === node ? active : undefined}
-        className={`lm-topic ${branch ? 'lm-branch' : 'lm-central'} ${tone}`}
-        aria-current={node === main ? 'step' : undefined} aria-pressed={node === selected}
-        aria-controls={detailId} title={node.relation ? `${node.relation} · ${node.title}` : node.title}
-        onClick={() => preview(node)}>
-        <Sketch name={node.icon} fallback={fallback} />
-        <span className="lm-caption">
-          <strong>{node.title}</strong>
-          {subtitle && <small>{subtitle}</small>}
-        </span>
-      </button>
-    );
-  }
-
-  function station({ node, branches }: typeof rows[number], i: number) {
-    const home = focus ? rows.find(row => row.node === node) : rows[i];
-    const open = expanded.has(node.id);
-    const prominent = branches.filter(n => n === main || n === detour || n === selected);
-    const short = prominent.length ? prominent : branches.slice(0, 2);
-    const compact = branches.length > 2 && short.length < branches.length;
-    const shown = !open && compact ? short : branches;
-    const count = branches.length - short.length;
-    const hasPrevious = i > 0 && !parallel;
-    return (
-      <div className="lm-row" key={node.id} style={{ gridRow: i + 1 }}
-        data-start={!hasPrevious} data-end={parallel || i === visible.length - 1}>
-        {hasPrevious && <div className={`lm-link ${node === main ? 'lm-next' : ''}`}>{node.relation}</div>}
-        {parallel && node.relation && <div className="lm-angle">{node.relation}</div>}
-        <div className={`lm-station ${shown.length > 2 ? 'lm-many' : ''}`}>
-          {topic(node, i)}
-          {!!shown.length && <div className="lm-branches">
-            {shown.map((b, j) => {
-              const left = shown.length === 2 ? j === 0 : shown.length === 1 && home?.left;
-              return <div className={`lm-arm ${left ? 'lm-left' : ''} ${b === detour ? 'lm-aside' : ''}`} key={b.id}>
-                <div className="lm-wire"><span>{b.relation}</span></div>
-                {topic(b, i, true)}
-              </div>;
-            })}
-          </div>}
-        </div>
-        {compact && <button type="button" className="lm-expand" aria-expanded={open} onClick={() => {
-          const next = new Set(expanded);
-          if (open) next.delete(node.id);
-          else next.add(node.id);
-          setExpanded(next);
-        }}>
-          <ChevronDown size={14} aria-hidden />
-          {open ? t('收起分支', 'Show less') : t(`另有 ${count} 项`, `${count} more`)}
-        </button>}
-      </div>
-    );
-  }
-
-  function bracket(segment: LearningSegment) {
-    const indices = visible.flatMap((row, i) => row.segment === segment ? [i] : []);
-    const start = indices[0];
-    const end = indices.at(-1);
-    const contiguous = start !== undefined && end - start + 1 === indices.length;
-    const label = [part(segment), segment.range].filter(Boolean).join(' · ');
-    return (
-      <button key={segment.id} type="button" className={contiguous ? 'lm-band' : 'lm-spare'}
-        style={contiguous ? { gridRow: `${start + 1} / ${end + 2}` } : undefined}
-        aria-expanded={!!focus} data-current={!!main && owner.get(main.id) === segment}
-        title={segment.title} aria-label={focus ? t('返回全图', 'Full map') : t('展开', 'Focus ') + label}
-        onClick={() => zoom(focus ? undefined : segment)}>
-        <strong>{part(segment)}</strong>
-        <span>{segment.range}</span>
-        <ChevronDown size={13} aria-hidden />
-      </button>
-    );
-  }
-
+  const quiz = selected && selected.id === recallId;
+  useLayoutEffect(() => {
+    const viewport = scroll.current;
+    const panel = detail.current;
+    if (!quiz || !viewport || !panel) return;
+    const top = panel.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    // Keep a long two-choice question in view without scrolling the lecture.
+    viewport.scrollTop += Math.min(top, Math.max(0, top + panel.offsetHeight - viewport.clientHeight));
+  }, [quiz]);
+  const covered = nodes.filter(n => seen.has(n.id)).length;
+  const countLabel = t(`${nodes.length} 个知识点`, nodes.length === 1 ? '1 topic' : `${nodes.length} topics`);
+  const headline = heading || (isMulti ? t('跨讲复习', 'Lecture review') : t('本讲主线', 'Lecture overview'));
+  const locationTitle = selected === main ? position.mainLabel : selected === detour ? position.detourLabel : '';
   return (
     <section className="learning-map" data-preserve-language="true" lang={language === 'zh' ? 'zh-CN' : 'en'}
       aria-label={t('学习地图', 'Learning map')}>
       <header className="lm-header">
-        <div className="lm-top">
-          <span className="lm-logo"><MapIcon size={19} aria-hidden /></span>
+        <div className="lm-brand">
+          <span className="lm-logo"><MapIcon size={21} aria-hidden /></span>
           <strong>{t('学习地图', 'Learning map')}</strong>
           {title && <span className="lm-file" title={title}>{title}</span>}
         </div>
         {segments.length > 0 && <label className="lm-split">
-          {t('我的领读分成', 'Split reading into')}
-          <select value={segmentCount} disabled={segmentDisabled || !onSegmentCountChange || countOptions.length < 2}
+          <span>{t('领读分成', 'Split into')}</span>
+          <select value={segmentCount} disabled={segmentDisabled || !onSegmentCountChange || counts.length < 2}
             aria-label={t('选择领读分段数', 'Number of reading sections')}
-            onChange={e => { zoom(); onSegmentCountChange?.(Number(e.target.value)); }}>
-            {countOptions.map(n => <option key={n} value={n}>{t(`${n} 段`, n === 1 ? '1 part' : `${n} parts`)}</option>)}
+            onChange={e => { setEmptyId(undefined); onSegmentCountChange?.(Number(e.target.value)); }}>
+            {counts.map(n => <option key={n} value={n}>{t(`${n} 段`, n === 1 ? '1 part' : `${n} parts`)}</option>)}
           </select>
+          <ChevronDown size={15} aria-hidden />
         </label>}
         {tools && <div className="lm-tools">{tools}</div>}
       </header>
-      <div className="lm-body">
-        <div className="lm-sheet">
-          <div className="lm-banner">
-            <div className="lm-scope">
-              <span>{scopeLabel}</span><span aria-hidden>/</span>
-              <span aria-live="polite">{t(`${scope.length} 个知识点`, scope.length === 1 ? '1 concept' : `${scope.length} concepts`)}</span>
-              {focus && <button type="button" className="lm-all" onClick={() => zoom()}>
-                <ArrowLeft size={14} aria-hidden />{isMulti ? t('看全部', 'All lectures') : t('看全讲', 'Full lecture')}
-              </button>}
-            </div>
-            <div className="lm-title">
-              <h2>{focus?.title || route.question}</h2>
-              {focus && onSegment && <button type="button" className="lm-open" onClick={() => onSegment(focus.id)} disabled={segmentDisabled}>
-                {segmentActionLabel || t('打开这一段', 'Open section')}<ArrowRight size={14} aria-hidden />
-              </button>}
-            </div>
+
+      <div className="lm-scroll" ref={scroll}>
+        <ValleyTrail stops={stops} heading={headline} question={route.question} label={t('山谷漫游', 'Valley trail')}
+          main={main} starting={!main && !position.mainLabel && !seen.size} selected={selected} preview={preview} />
+
+        <nav className="lm-strip" aria-label={t('浏览知识点', 'Browse topics')}>
+          {segment && <div className="lm-stepper">
+            <button type="button" aria-label={t('上一段', 'Previous section')} disabled={index <= 0}
+              onClick={() => browse(segments[index - 1])}><ChevronLeft size={16} /></button>
+            <label title={segment.title}>
+              <b>{part(segment)} <ChevronDown size={12} aria-hidden /></b>
+              <small>{segment.range}</small>
+              <select aria-label={t('查看领读分段', 'Browse reading sections')} value={segment.id}
+                onChange={e => browse(segments[e.target.selectedIndex])}>
+                {segments.map(s => <option key={s.id} value={s.id}>{[part(s), s.range, s.title].filter(Boolean).join(' · ')}</option>)}
+              </select>
+            </label>
+            <button type="button" aria-label={t('下一段', 'Next section')} disabled={index >= segments.length - 1}
+              onClick={() => browse(segments[index + 1])}><ChevronRight size={16} /></button>
+          </div>}
+
+          <div className="lm-chips" ref={chips}>
+            {visible.map(n => <button type="button" key={n.id} className="lm-chip" aria-controls={detailId}
+              aria-current={n === main ? 'step' : undefined} aria-pressed={n === selected}
+              data-aside={n === detour} title={[n.title, n.relation].filter(Boolean).join(' · ')}
+              onClick={() => preview(n)}>{mark(n)}<span>{n.title}</span></button>)}
+            {empty && <span>{empty.title}</span>}
           </div>
-          <div className="lm-board" ref={board} role="group"
-            aria-label={parallel ? t('并列视角', 'Parallel perspectives') : t('讲解主线', 'Main thread')}>
-            <div className={`lm-route ${parallel ? 'lm-parallel' : ''}`} data-parts={!!segments.length}
-              data-forks={rows.some(row => row.branches.length)} data-focus={!!focus}>
-              {visible.map(station)}
-              {(focus ? [focus] : segments).map(bracket)}
-            </div>
-            {!visible.length && <p className="lm-empty">{t('这里还没有关联的知识点。', 'No concepts are linked here yet.')}</p>}
-            {focus && <nav className="lm-neighbours">
-              {focusIndex > 0 && <button type="button" onClick={() => zoom(segments[focusIndex - 1])}>
-                ↑ {t('上一段', 'Previous')} · {segments[focusIndex - 1].title}
-              </button>}
-              {focusIndex + 1 < segments.length && <button type="button" onClick={() => zoom(segments[focusIndex + 1])}>
-                {t('下一段', 'Next')} · {segments[focusIndex + 1].title} ↓
-              </button>}
-            </nav>}
-          </div>
+          <button type="button" ref={indexButton} className="lm-toggle" aria-expanded={overview} aria-controls={indexId}
+            onClick={() => setOverview(!overview)} title={[range, countLabel].filter(Boolean).join(' · ')}>
+            {overview ? <X size={16} /> : <ListTree size={16} />}
+            {overview ? t('收起', 'Close') : countLabel}
+          </button>
+        </nav>
+
+        <div className="lm-overview" id={indexId} ref={indexPanel} hidden={!overview}>
+          <h3>{route.layout === 'parallel' ? t('并列视角', 'Parallel perspectives') : t('主线与分支', 'Main thread and branches')}
+            {range && <small>{range}</small>}</h3>
+          {nodes.map(n => {
+            const anchor = nodes.find(p => p.id === n.parentId);
+            return <button type="button" key={n.id} aria-pressed={selected === n} data-child={!!anchor} onClick={() => preview(n)}>
+              {anchor ? <GitBranch size={15} /> : <span className="lm-dot" />}
+              {mark(n)}<strong>{n.title}</strong>
+              <span>{[anchor?.title, n.relation].filter(Boolean).join(' · ')}</span>
+              <small>{n.sources.map(s => s.label).join(' / ')}</small>
+            </button>;
+          })}
         </div>
-        <aside className="lm-detail" id={detailId} ref={detail} aria-label={t('节点预览', 'Topic preview')}>
-          <div className="lm-preview">
-            <BookOpen size={17} aria-hidden /><strong>{t('领读', 'Guided reading')}</strong>
-            <span>{t('知识点预览', 'Concept preview')}</span>
-          </div>
+
+        <div className="lm-detail" id={detailId} ref={detail}>
           <div className="lm-locations">{location(true)}{location(false)}</div>
-          {selected && <>
-            <div className="lm-explanation" aria-live="polite" aria-atomic="true">
+          {selected ? <div className="lm-body" aria-live="polite">
+            <div className="lm-copy">
               <div className="lm-context">
-                {[selectedPart && part(selectedPart), selected.question ? selected.title : !parent && selected.relation].filter(Boolean).join(' · ')}
-                {parent && <button type="button" className="lm-parent" onClick={() => preview(parent)}>
-                  <GitBranch size={13} aria-hidden />{parent.title}
-                </button>}
+                {selected !== main && selected !== detour && <span>
+                  {seen.has(selected.id) ? t('已讲过', 'Discussed') : t('知识点预览', 'Preview')}
+                </span>}
+                {selected.question && !locationTitle?.includes(selected.title) && <strong>{selected.title}</strong>}
+                {selected.subtitle && <em>{selected.subtitle}</em>}
                 {renderStatus?.(selected)}
               </div>
               <h3>{selected.question || selected.title}</h3>
-              {!!selected.illustration?.length && <div className="lm-example">
-                {selected.illustration.slice(0, 3).map((step, i) => <React.Fragment key={i}>
-                  {i > 0 && <ArrowDown size={14} aria-hidden />}
-                  <span>{step}</span>
-                </React.Fragment>)}
-              </div>}
-              {selected.summary && <p>{selected.summary}</p>}
-            </div>
-            {!!selected.sources.length && (
-              <div className="lm-sources" role="group" aria-label={t('相关原文', 'Sources')}>
+              {quiz ? <Recall key={selected.id} selected={selected} nodes={nodes} en={language === 'en'} />
+                : <>
+                  {selected.summary && <p>{selected.summary}</p>}
+                  {(related || selected.relation) && <div className="lm-relation">
+                    {related && <button type="button" onClick={() => preview(related)}>
+                      {parent && <GitBranch size={14} />}{related.title}{!parent && <ArrowRight size={14} />}
+                    </button>}
+                    {selected.relation && <span>{selected.relation}</span>}
+                  </div>}
+                </>}
+              <div className="lm-sources">
                 {selected.sources.map((source, i) => {
-                  const content = <><FileText size={14} aria-hidden /><span>{source.label}</span></>;
+                  const link = <><FileText size={14} aria-hidden /><span>{source.label}</span></>;
                   return onSource
                     ? <button type="button" key={i} title={source.quote} onClick={() => onSource(source, selected)}>
-                        {content}<ArrowUpRight size={14} aria-hidden />
+                        {link}<ArrowUpRight size={14} aria-hidden />
                       </button>
-                    : <span key={i} title={source.quote}>{content}</span>;
+                    : <span key={i} title={source.quote}>{link}</span>;
                 })}
               </div>
-            )}
-            {renderActions && <div key={selected.id} className="lm-actions">{renderActions(selected)}</div>}
-          </>}
-          <div className="lm-jumps">
-            {onDetour && (!detour || selected === detour) && <button type="button" className="lm-jump" onClick={onDetour}>
-              <MessageCircleQuestion size={15} aria-hidden />{t('回看追问', 'Follow-up')}
-            </button>}
-            {onReturn && <button type="button" className="lm-return" onClick={onReturn}>
-              <CornerUpLeft size={16} aria-hidden />{t('回到主线', 'Back to main')}
-            </button>}
-          </div>
-        </aside>
+            </div>
+            {!quiz && <ValleyIllustration node={selected} language={language} />}
+          </div> : <div className="lm-no-topic">
+            <p>{t('这一段没有单独标出的知识点。', 'No separate concepts are marked in this section.')}</p>
+          </div>}
+          <footer className="lm-footer">
+            <div className="lm-progress">
+              <span aria-hidden className="lm-track">
+                {nodes.map(n => <i key={n.id} className={n === main ? 'now' : seen.has(n.id) ? 'done' : ''} />)}
+              </span>
+              {t('已讲', 'Discussed')} {covered} / {nodes.length}
+            </div>
+            <div className="lm-actions">
+              {selected?.question && selected.summary && <button type="button" className="lm-button"
+                aria-pressed={!!quiz} onClick={() => setRecallId(quiz ? undefined : selected.id)}>
+                <PenLine size={15} />{quiz ? t('看答案', 'Reveal answer') : t('练一题', 'Try recall')}
+              </button>}
+              {((main && selected !== main) || (onReturn && (detour || position.detourLabel))) &&
+                <button type="button" className="lm-button lm-back" onClick={main && selected !== main ? () => preview(main) : onReturn}>
+                  <CornerUpLeft size={15} />{t('回到主线', 'Back to main')}
+                </button>}
+              {selected && renderActions?.(selected)}
+              {segment && onSegment && (isMulti || !selected || !renderActions) &&
+                <button type="button" className="lm-button lm-open" onClick={() => onSegment(segment.id)} disabled={segmentDisabled}>
+                  {segmentActionLabel || t('打开这一段', 'Open section')}<ArrowRight size={15} />
+                </button>}
+            </div>
+          </footer>
+        </div>
       </div>
     </section>
   );

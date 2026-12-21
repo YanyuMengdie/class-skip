@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Library, Loader2, X } from 'lucide-react';
+import { ArrowRight, Library, Loader2, MessageCircleQuestion, X } from 'lucide-react';
 import type { ChatMessage, SkimReadingRoute, SkimRecordCardState, SkimRecordDeck } from '@/types';
 import { useAppLanguage } from '@/shared/i18n/appLanguage';
 import { generateLectureConceptMap } from '@/services/geminiService';
@@ -29,6 +29,8 @@ interface ReadingMapProps {
   onOpenRecord?: OpenRecord;
   onPage?: (page: number) => void;
   onMessage?: (id: string, page?: number) => void;
+  onAsk?: (node: LearningNode) => void;
+  onContinue?: () => void;
   onEnrich?: (route: SkimReadingRoute) => void;
   material?: MapMaterial;
   onRepartition?: (route: SkimReadingRoute) => void;
@@ -39,7 +41,7 @@ interface ReadingMapProps {
 
 export function SkimRecordShelf({
   deck, route, messages = [], title, renderPractice, onOpenRecord, onPage, onMessage, onEnrich, tools, busy,
-  material, onRepartition, autoBuild,
+  material, onRepartition, autoBuild, onAsk, onContinue,
 }: ReadingMapProps) {
   const { language, text } = useAppLanguage();
   const en = language === 'en';
@@ -109,8 +111,14 @@ export function SkimRecordShelf({
   const cardFor = (n:LearningNode) => deck && (conceptMode
     ? cardForConcept(deck,n,visits.get(n.id)?.page) : recordForNode(deck,n.id));
   const openSegment=(id:string)=>{
-    if(!deck||busy||!onOpenRecord)return;
+    if(busy)return;
     const index=segments?.findIndex(s=>s.id===id)??-1;
+    if(!deck){
+      const page=segments?.[index]?.pageStart;
+      if(page)onPage?.(page);
+      return;
+    }
+    if(!onOpenRecord)return;
     const choices=deck.orderedCardIds.map(k=>deck.cards[k]).filter(c=>c.moduleIndex===route?.nodes[index]?.index);
     const card=choices.find(c=>c.id===deck.activeCardId)??choices.find(c=>c.status!=='completed')??choices[0];
     if(card)onOpenRecord(card.id);
@@ -130,12 +138,13 @@ export function SkimRecordShelf({
     </div>}
     <div className="reading-map-content">
       <LearningMap key={conceptMode?'concepts':'outline'} route={model} title={title} position={position} initialId={initial}
+        heading={route?.title}
         range={bounds&&bounds.pageEnd>=bounds.pageStart?(en?'Pages ':'第 ')+bounds.pageStart+'–'+bounds.pageEnd+(en?'':' 页'):undefined}
         language={en?'en':'zh'} onReturn={jump(main)} onDetour={jump(detour)} tools={tools}
         segments={segments} segmentCount={segments?.length} segmentDisabled={busy||pending}
         maxSegments={bounds?Math.min(7,bounds.pageEnd-bounds.pageStart+1):undefined}
-        onSegment={segments&&deck&&onOpenRecord?openSegment:undefined}
-        segmentActionLabel={text('进入这一段','Open section')}
+        onSegment={segments&&(deck?onOpenRecord:onPage)?openSegment:undefined}
+        segmentActionLabel={deck ? text('进入这一段','Open section') : text('查看原文','Open source')}
         onSegmentCountChange={segments&&onRepartition&&route&&bounds?(count=>{
           if(!busy&&!pending&&count!==segments.length)onRepartition(repartitionRoute(route,bounds,count,en));
         }):undefined}
@@ -154,20 +163,29 @@ export function SkimRecordShelf({
         } : undefined}
         renderActions={node => {
           const visit = visits.get(node.id);
-          if (!deck) return visit && onMessage ? <button className="reading-map-action primary" type="button" onClick={() => onMessage(visit.messageId,visit.page)}>
-            {text('回看这段讲解','View explanation')}<ArrowRight size={15}/>
-          </button> : null;
           const card = cardFor(node);
-          if (!card) return null;
-          return <div className="reading-map-actions">
-            {conceptMode&&visit&&jump(visit)&&<button className="reading-map-action" type="button" onClick={jump(visit)}>
+          const active = !deck || (card && card.id === deck.activeCardId);
+          const canResume = active && onContinue && (!position.mainId || position.mainId === node.id);
+          const actions = <>
+            {visit && jump(visit) && !(detour && visit === main) && <button className="reading-map-action" type="button" onClick={jump(visit)}>
               {text('回看这段讲解','View explanation')}
             </button>}
-            <button className="reading-map-action primary" type="button" disabled={busy || !onOpenRecord} onClick={()=>onOpenRecord?.(card.id)}>
+            {active && onAsk && <button type="button" className="reading-map-action" disabled={busy} onClick={() => onAsk(node)}>
+              <MessageCircleQuestion size={15}/>{text('追问一下','Ask a question')}
+            </button>}
+            {canResume && <button type="button" className="reading-map-action primary" disabled={busy} onClick={onContinue}>
+              {text('继续领读','Continue reading')}<ArrowRight size={15}/>
+            </button>}
+          </>;
+          if (!deck) return actions;
+          if (!card) return null;
+          return <div className="reading-map-actions">
+            {actions}
+            {!canResume && <button className="reading-map-action primary" type="button" disabled={busy || !onOpenRecord} onClick={()=>onOpenRecord?.(card.id)}>
               {card.status === 'not_started' ? text('开始这一段','Start this section') : text('继续这一段','Continue this section')}
               {card.routeNodeId!==node.id && card.partIndex && ' · Part '+card.partIndex}
               <ArrowRight size={15}/>
-            </button>
+            </button>}
             {renderPractice?.(card)}
           </div>;
         }}/>

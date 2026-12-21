@@ -12,6 +12,8 @@ export type MapSource = {
 export type LearningNode = {
   id: string;
   title: string;
+  /** A short signpost on the first main concept of a new theme. */
+  landmark?: string;
   /** Optional compact symbol or alternative name in the diagram. */
   subtitle?: string;
   question?: string;
@@ -29,6 +31,7 @@ export type LearningNode = {
 
 export type LearningSegment = {
   id: string;
+  pageStart?: number;
   title: string;
   range: string;
   nodeIds: string[];
@@ -54,13 +57,15 @@ export type LearningMapProps = {
   route: LearningRoute;
   position: LearningPosition;
   title?: string;
+  /** Short lecture title for the landscape, separate from the PDF filename. */
+  heading?: string;
   /** Exact bounds of the lecture, including any pages without concept citations. */
   range?: string;
   segments?: LearningSegment[];
   segmentCount?: number;
   maxSegments?: number;
   onSegmentCountChange?: (count: number) => void;
-  /** Open a reading session explicitly, separate from focusing its bracket. */
+  /** Open a reading session explicitly, separate from browsing its concepts. */
   onSegment?: (id: string) => void;
   segmentActionLabel?: string;
   segmentDisabled?: boolean;
